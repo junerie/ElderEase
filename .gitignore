@@ -13,3 +13,15 @@
 .externalNativeBuild
 .cxx
 local.properties
+
+# IDE settings (machine-specific)
+.idea/
+
+# Secrets and local config — never commit
+.env
+*.env
+!.env.example
+request_data.json
+
+# Backend
+backend/node_modules/

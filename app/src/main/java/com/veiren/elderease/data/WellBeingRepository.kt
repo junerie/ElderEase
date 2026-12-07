@@ -4,62 +4,65 @@ import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
-import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import org.json.JSONArray
+import org.json.JSONObject
 import java.util.Date
 
-// DataStore extension for the context
-private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "well_being_responses")
+private val Context.wellBeingDataStore: DataStore<Preferences> by preferencesDataStore(name = "well_being_responses")
 
+/** Keeps a history of daily mood check-ins (newest last). */
 class WellBeingRepository(private val context: Context) {
-    
+
     companion object {
-        private val RESPONSES_KEY = stringPreferencesKey("well_being_responses")
-    }
-    
-    // Save a well-being response
-    suspend fun saveResponse(response: WellBeingResponse) {
-        try {
-            context.dataStore.edit { preferences ->
-                // In a real app, you would serialize the response to JSON and save it
-                // For simplicity, we'll just save the most recent response
-                preferences[longPreferencesKey("last_response_date")] = response.date.time
-                preferences[stringPreferencesKey("last_response_mood")] = response.mood.name
-                preferences[stringPreferencesKey("last_response_notes")] = response.notes
-            }
-        } catch (e: Exception) {
-            // Handle exception properly
-            e.printStackTrace()
-        }
-    }
-    
-    // Get the most recent well-being response
-    fun getLatestResponse(): Flow<WellBeingResponse?> {
-        return context.dataStore.data.map { preferences ->
-            try {
-                val date = preferences[longPreferencesKey("last_response_date")] ?: return@map null
-                val moodName = preferences[stringPreferencesKey("last_response_mood")] ?: return@map null
-                val notes = preferences[stringPreferencesKey("last_response_notes")] ?: ""
-                
-                val mood = try {
-                    Mood.valueOf(moodName)
-                } catch (e: IllegalArgumentException) {
-                    Mood.OKAY
-                }
-                
-                WellBeingResponse(
-                    date = Date(date),
-                    mood = mood,
-                    notes = notes
+        private val HISTORY_KEY = stringPreferencesKey("mood_history")
+        private const val MAX_ENTRIES = 90
+
+        internal fun encode(entries: List<WellBeingResponse>): String {
+            val array = JSONArray()
+            entries.forEach { e ->
+                array.put(
+                    JSONObject()
+                        .put("date", e.date.time)
+                        .put("mood", e.mood.name)
+                        .put("notes", e.notes)
                 )
+            }
+            return array.toString()
+        }
+
+        internal fun decode(json: String?): List<WellBeingResponse> {
+            if (json.isNullOrBlank()) return emptyList()
+            return try {
+                val array = JSONArray(json)
+                (0 until array.length()).mapNotNull { i ->
+                    val o = array.getJSONObject(i)
+                    val mood = runCatching { Mood.valueOf(o.getString("mood")) }.getOrNull() ?: return@mapNotNull null
+                    WellBeingResponse(
+                        id = o.getLong("date"),
+                        date = Date(o.getLong("date")),
+                        mood = mood,
+                        notes = o.optString("notes", "")
+                    )
+                }
             } catch (e: Exception) {
-                // Handle exception properly
-                e.printStackTrace()
-                null
+                emptyList()
             }
         }
     }
+
+    suspend fun saveResponse(response: WellBeingResponse) {
+        context.wellBeingDataStore.edit { p ->
+            val updated = (decode(p[HISTORY_KEY]) + response).takeLast(MAX_ENTRIES)
+            p[HISTORY_KEY] = encode(updated)
+        }
+    }
+
+    fun getHistory(): Flow<List<WellBeingResponse>> =
+        context.wellBeingDataStore.data.map { decode(it[HISTORY_KEY]) }
+
+    fun getLatestResponse(): Flow<WellBeingResponse?> = getHistory().map { it.lastOrNull() }
 }

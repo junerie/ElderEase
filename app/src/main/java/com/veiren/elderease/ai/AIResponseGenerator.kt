@@ -1,185 +1,115 @@
 package com.veiren.elderease.ai
 
+import com.veiren.elderease.data.AppLanguage
 import com.veiren.elderease.data.Mood
 import java.util.Calendar
 
 /**
- * On-device AI response generator for ElderEase app
- * Provides empathetic, context-aware responses without internet connectivity
+ * Offline response generator. Used when the AI backend is not configured or cannot be reached,
+ * so the assistant always has something kind and useful to say.
  */
-class AIResponseGenerator {
-    
-    companion object {
-        private val GREETINGS = listOf(
-            "Hello there!",
-            "Good to see you!",
-            "Hi friend!",
-            "Nice to talk with you!"
-        )
-        
-        private val WELL_BEING_RESPONSES = mapOf(
-            Mood.GREAT to listOf(
-                "That's absolutely wonderful to hear! Your positive energy is contagious. Keep up the great work taking care of yourself.",
-                "I'm so happy you're feeling fantastic today! Your good mood brightens my day too. What's contributing to your great feeling?",
-                "Wonderful news! When you're feeling great, it's a perfect time to enjoy your favorite activities. Keep that smile going!",
-                "That's the spirit! Your positive outlook is inspiring. Remember to celebrate these good moments."
-            ),
-            Mood.GOOD to listOf(
-                "I'm glad you're feeling good today! Remember to stay hydrated and take your medication as prescribed.",
-                "It's great to hear you're doing well! Consider taking a walk or doing some light exercise to maintain this good feeling.",
-                "Good days are worth cherishing! Maybe spend some time with a hobby you enjoy or connect with a loved one.",
-                "That's excellent! Your positive attitude makes a difference. Keep up the good work with your health routine."
-            ),
-            Mood.OKAY to listOf(
-                "It's perfectly normal to have days like this. Try to get some fresh air and do something that brings you joy.",
-                "Every day is different, and that's okay. Consider taking a gentle walk or listening to your favorite music.",
-                "Some days are just okay, and that's part of life. Remember to be kind to yourself and take things one step at a time.",
-                "It's alright to feel this way sometimes. Perhaps try a relaxing activity like reading or gentle stretching."
-            ),
-            Mood.NOT_GOOD to listOf(
-                "I'm sorry you're not feeling well today. Please remember to take your medication and get plenty of rest.",
-                "I understand you're having a difficult day. Don't hesitate to reach out to a family member or caregiver if you need support.",
-                "It's tough when you're not feeling your best. Try to rest, stay hydrated, and remember that tomorrow is a new day.",
-                "I'm here for you during this challenging time. Please prioritize rest and consider speaking with your healthcare provider if you're concerned."
-            ),
-            Mood.BAD to listOf(
-                "I'm really sorry you're feeling this way. Your feelings are valid, and it's important to take care of yourself right now.",
-                "I can hear that you're going through a tough time. Please remember that difficult days don't last forever.",
-                "I'm concerned about you and want you to know that you're not alone. Consider reaching out to someone you trust.",
-                "It takes strength to share when you're feeling bad. Please be gentle with yourself and seek support if needed."
-            )
-        )
-        
-        private val TIME_BASED_GREETINGS = mapOf(
-            5 to "Good early morning!",
-            12 to "Good morning!",
-            17 to "Good afternoon!",
-            21 to "Good evening!",
-            24 to "Good night!"
-        )
-        
-        private val ENCOURAGEMENTS = listOf(
-            "Remember to take your medication regularly.",
-            "Staying hydrated is important for your health.",
-            "A short walk can do wonders for your mood.",
-            "Don't forget to eat nutritious meals.",
-            "Getting enough sleep is crucial for your well-being.",
-            "Connecting with loved ones can lift your spirits.",
-            "Taking deep breaths can help you relax.",
-            "Listening to music you enjoy can improve your mood."
-        )
-        
-        private val HEALTH_REMINDERS = listOf(
-            "Have you taken your medication today?",
-            "Remember to drink plenty of water.",
-            "A balanced diet supports your health.",
-            "Regular check-ups are important.",
-            "Stay active within your comfort level.",
-            "Fresh air and sunlight are beneficial.",
-            "Mental health is just as important as physical health."
-        )
+class AIResponseGenerator(
+    private val language: AppLanguage = AppLanguage.ENGLISH,
+    private val random: kotlin.random.Random = kotlin.random.Random.Default,
+) {
+
+    private val fil get() = language == AppLanguage.FILIPINO
+
+    private fun <T> List<T>.pick(): T = this[random.nextInt(size)]
+
+    fun timeOfDayGreeting(hour: Int = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)): String = when (hour) {
+        in 0..11 -> if (fil) "Magandang umaga" else "Good morning"
+        12 -> if (fil) "Magandang tanghali" else "Good afternoon"
+        in 13..17 -> if (fil) "Magandang hapon" else "Good afternoon"
+        else -> if (fil) "Magandang gabi" else "Good evening"
     }
-    
-    /**
-     * Generate a personalized greeting based on time of day and user's alias
-     */
-    fun generateGreeting(alias: String? = null): String {
-        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
-        val timeGreeting = TIME_BASED_GREETINGS.entries
-            .filter { it.key > hour }
-            .minByOrNull { it.key }?.value ?: "Hello there!"
-        
-        val personalGreeting = if (alias.isNullOrBlank()) {
-            GREETINGS.random()
-        } else {
-            listOf(
-                "Hello, $alias!",
-                "Good to see you, $alias!",
-                "Hi there, $alias!",
-                "Nice to talk with you, $alias!"
-            ).random()
-        }
-        
-        return "$timeGreeting $personalGreeting"
+
+    fun generateGreeting(alias: String? = null, hour: Int = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)): String {
+        val name = alias?.takeIf { it.isNotBlank() }?.let { ", $it" } ?: ""
+        return "${timeOfDayGreeting(hour)}$name!"
     }
-    
-    /**
-     * Generate a morning greeting for the daily 5 AM reminder
-     */
-    fun generateMorningGreeting(alias: String? = null): String {
-        return if (alias.isNullOrBlank()) {
-            "Good morning! I'm glad you're alive. How are you feeling today? Don't forget to take your medication."
-        } else {
-            "Good morning $alias! I'm glad you're alive. How are you feeling today? Don't forget to take your medication."
-        } 
-    }
-    
-    /**
-     * Generate empathetic response based on user's well-being mood
-     */
+
     fun generateWellBeingResponse(mood: Mood): String {
-        val responses = WELL_BEING_RESPONSES[mood] ?: WELL_BEING_RESPONSES[Mood.OKAY]!!
-        val response = responses.random()
-        
-        // Add a health reminder for certain moods
-        val additionalReminder = when (mood) {
-            Mood.GREAT, Mood.GOOD -> "\n\n${ENCOURAGEMENTS.random()}"
-            Mood.OKAY, Mood.NOT_GOOD, Mood.BAD -> "\n\n${HEALTH_REMINDERS.random()}"
+        val responses = if (fil) WELL_BEING_FIL.getValue(mood) else WELL_BEING_EN.getValue(mood)
+        val tips = when (mood) {
+            Mood.GREAT, Mood.GOOD -> if (fil) ENCOURAGEMENTS_FIL else ENCOURAGEMENTS_EN
+            else -> if (fil) HEALTH_REMINDERS_FIL else HEALTH_REMINDERS_EN
         }
-        
-        return response + additionalReminder
+        return "${responses.pick()} ${tips.pick()}"
     }
-    
-    /**
-     * Generate response for medication reminders
-     */
-    fun generateMedicationReminder(): String {
-        val reminders = listOf(
-            "It's time for your medication. Taking your medicine regularly helps maintain your health.",
-            "Don't forget to take your prescribed medication. Your health is important!",
-            "Medication time! Remember, taking your medicine as directed supports your well-being.",
-            "Time for your medication. Staying on schedule helps you feel your best.",
-            "It's medication time. Your health routine is making a positive difference."
-        )
-        
-        return reminders.random()
-    }
-    
-    /**
-     * Generate emergency response
-     */
-    fun generateEmergencyResponse(): String {
-        return "I'm calling for help right away. Emergency services will be with you shortly. Please stay calm and safe."
-    }
-    
-    /**
-     * Generate general conversation response
-     */
-    fun generateConversationResponse(userInput: String): String {
+
+    fun generateMedicationReminder(medicationName: String): String =
+        if (fil) "Oras na para inumin ang iyong $medicationName. Pindutin ang \"Nainom ko na\" kapag tapos na."
+        else "It's time to take your $medicationName. Tap \"I took it\" when you're done."
+
+    fun generateConversationResponse(userInput: String, alias: String? = null): String {
+        val words = VoiceCommandParser.normalize(userInput)
+        fun has(vararg keys: String) = keys.any { key ->
+            if (' ' in key) words.contains(key) else words.split(' ').contains(key)
+        }
         return when {
-            userInput.contains("hello", ignoreCase = true) || 
-            userInput.contains("hi", ignoreCase = true) -> {
-                "${generateGreeting()} How can I assist you today?"
-            }
-            userInput.contains("thank", ignoreCase = true) -> {
-                listOf(
-                    "You're very welcome! I'm here to help.",
-                    "It's my pleasure to assist you.",
-                    "You're most welcome! Is there anything else I can do for you?",
-                    "Happy to help! Take care."
-                ).random()
-            }
-            userInput.contains("help", ignoreCase = true) -> {
-                "I'm here to help! You can ask about your medication schedule, check your well-being, or I can connect you with emergency services if needed."
-            }
-            else -> {
-                listOf(
-                    "I'm here to assist you. Would you like to check your well-being or set a medication reminder?",
-                    "I understand you might need help. You can share how you're feeling or ask about your medication schedule.",
-                    "I'm listening. You can tell me about your day or ask for assistance with your health routine.",
-                    "I'm here for you. Would you like to check in with your well-being today?"
-                ).random()
-            }
+            has("hello", "hi", "hey", "kumusta", "kamusta", "musta") ->
+                "${generateGreeting(alias)} " + if (fil) "Ano ang maitutulong ko sa iyo ngayon?" else "How can I help you today?"
+            has("thank", "thanks", "salamat") ->
+                (if (fil) listOf("Walang anuman! Nandito lang ako.", "Walang problema. Ingat ka palagi!")
+                else listOf("You're very welcome! I'm here to help.", "Happy to help. Take care!")).pick()
+            has("lonely", "sad", "malungkot", "nalulungkot", "nag-iisa") ->
+                if (fil) "Pasensya na at ganyan ang nararamdaman mo. Gusto mo bang tawagan ko ang iyong pamilya? Puwede rin tayong mag-usap dito."
+                else "I'm sorry you're feeling that way. Would you like me to call your family? We can also keep talking here."
+            has("medicine", "medication", "pills", "gamot") ->
+                if (fil) "Makikita mo ang iskedyul ng iyong gamot sa \"Paalala sa Gamot\" sa main screen."
+                else "You can see your medicine schedule under \"Medication Reminders\" on the main screen."
+            has("time", "oras") -> currentTimeSentence()
+            else ->
+                (if (fil) listOf(
+                    "Nandito ako para sa iyo. Puwede mong sabihin kung ano ang nararamdaman mo, o itanong ang tungkol sa iyong gamot.",
+                    "Nakikinig ako. Kung kailangan mo ng tulong, pindutin ang pulang SOS button.",
+                ) else listOf(
+                    "I'm here for you. You can tell me how you're feeling, or ask about your medicine.",
+                    "I'm listening. If you ever need help quickly, press the red SOS button.",
+                )).pick() + offlineNote()
         }
+    }
+
+    fun offlineNote(): String =
+        if (fil) " (Offline ako ngayon, kaya simple lang muna ang mga sagot ko.)"
+        else " (I'm offline right now, so my answers are simple for the moment.)"
+
+    private fun currentTimeSentence(): String {
+        val c = Calendar.getInstance()
+        val time = String.format(java.util.Locale.US, "%d:%02d", (c.get(Calendar.HOUR) + 11) % 12 + 1, c.get(Calendar.MINUTE))
+        val amPm = if (c.get(Calendar.AM_PM) == Calendar.AM) "AM" else "PM"
+        return if (fil) "Ang oras ngayon ay $time $amPm." else "It's $time $amPm right now."
+    }
+
+    companion object {
+        private val WELL_BEING_EN = mapOf(
+            Mood.GREAT to listOf("That's wonderful to hear!", "I'm so happy you're feeling great today!"),
+            Mood.GOOD to listOf("I'm glad you're feeling good today!", "Good days are worth cherishing!"),
+            Mood.OKAY to listOf("It's okay to have days like this.", "Every day is different, and that's alright."),
+            Mood.NOT_GOOD to listOf("I'm sorry you're not feeling well today.", "I understand you're having a difficult day."),
+            Mood.BAD to listOf("I'm really sorry you're feeling this way. You're not alone.", "That sounds hard. Please be gentle with yourself."),
+        )
+        private val WELL_BEING_FIL = mapOf(
+            Mood.GREAT to listOf("Napakagandang balita niyan!", "Masaya ako at napakabuti ng pakiramdam mo ngayon!"),
+            Mood.GOOD to listOf("Mabuti at maganda ang pakiramdam mo ngayon!", "Ang sarap ng ganitong araw!"),
+            Mood.OKAY to listOf("Normal lang ang ganitong araw.", "Iba-iba ang bawat araw, at ayos lang iyon."),
+            Mood.NOT_GOOD to listOf("Pasensya na at hindi maganda ang pakiramdam mo ngayon.", "Naiintindihan ko na mahirap ang araw mo."),
+            Mood.BAD to listOf("Nalulungkot akong marinig iyan. Hindi ka nag-iisa.", "Mahirap iyan. Alagaan mo ang sarili mo."),
+        )
+        private val ENCOURAGEMENTS_EN = listOf(
+            "Remember to drink water.", "A short walk can lift your mood.", "Maybe call someone you love today.",
+        )
+        private val ENCOURAGEMENTS_FIL = listOf(
+            "Huwag kalimutang uminom ng tubig.", "Makakatulong ang maikling lakad.", "Baka gusto mong tawagan ang mahal mo sa buhay ngayon.",
+        )
+        private val HEALTH_REMINDERS_EN = listOf(
+            "Have you taken your medicine today?", "Please rest and drink plenty of water.",
+            "If you feel worse, talk to your doctor or press SOS to call your family.",
+        )
+        private val HEALTH_REMINDERS_FIL = listOf(
+            "Nainom mo na ba ang gamot mo ngayon?", "Magpahinga ka at uminom ng maraming tubig.",
+            "Kung lumala ang pakiramdam mo, kausapin ang doktor o pindutin ang SOS para tawagan ang pamilya.",
+        )
     }
 }

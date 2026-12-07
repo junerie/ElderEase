@@ -1,134 +1,51 @@
 # ElderEase Project Structure
 
-This document provides an overview of the ElderEase project structure and explains the purpose of each component.
-
-## Project Overview
-
-ElderEase is organized into several key packages, each responsible for a specific aspect of the application's functionality:
-
 ```
-app/
-├── src/main/java/com/veiren/elderease/
-│   ├── ai/                 # AI and voice assistant components
-│   ├── data/               # Data models and repositories
-│   ├── service/            # Background services and receivers
-│   ├── ui/                 # UI components and themes
-│   └── [Activity].kt       # Main application screens
+app/src/main/java/com/veiren/elderease/
+├── AliasSetupActivity.kt        # Launcher: first-time name + language, then opens the main screen
+├── ElderEaseMainActivity.kt     # Home: microphone, today's medicines, SOS, shared UI components
+├── ChatDialog.kt                # Typed chat with the assistant
+├── WellBeingDialog.kt           # "How are you feeling?" mood picker
+├── MoodHistoryActivity.kt       # Two-week mood history
+├── MedicationReminderActivity.kt# Add/delete medicine reminders
+├── SettingsActivity.kt          # Name, emergency contact, language, display, reminders
+├── AboutActivity.kt
+├── ElderEaseApplication.kt      # Re-schedules alarms on start
+├── ai/
+│   ├── AssistantClient.kt       # Calls the backend (Claude); falls back to offline replies
+│   ├── AIResponseGenerator.kt   # Offline English/Filipino replies, greetings, mood replies
+│   └── VoiceCommandParser.kt    # "Tulong", "Nainom ko na", "Tawagan si anak"… → actions
+├── data/
+│   ├── UserPreferencesRepository.kt # Settings, alias, emergency contact, reminders, dose log (DataStore)
+│   ├── WellBeingRepository.kt   # Mood history (DataStore, JSON)
+│   ├── WellBeingResponse.kt     # Mood enum (score, colour, labels)
+│   ├── AppLanguage.kt           # English / Filipino
+│   └── EmergencyContact.kt
+├── emergency/
+│   └── EmergencyHelper.kt       # Call, SMS, last known location, SOS message
+├── service/
+│   ├── AlarmScheduler.kt        # All exact alarms (medicine, missed-dose check, daily check-ins)
+│   ├── ReminderReceiver.kt      # Medicine due → notification + speech + tomorrow's alarm
+│   ├── MedicationReceivers.kt   # "Nainom ko na" button, missed-dose text to family, boot re-schedule
+│   ├── AutomatedVoiceAssistantReceiver.kt # Daily spoken check-ins
+│   ├── ReminderNotificationService.kt
+│   ├── TextToSpeechService.kt   # Screen TTS (queues text until ready) + SpeechHelper for receivers
+│   └── ReceiverUtils.kt         # goAsync helper for receivers
+└── ui/theme/                    # Colours, typography, large-text / high-contrast / language theme
+
+app/src/test/…                   # Unit tests (parser, replies, alarms, mood storage, phone numbers)
+
+backend/                         # Node server: POST /chat → Claude. Holds the API key, not the app.
+├── server.mjs
+├── prompt.mjs                   # System prompt + request validation
+└── prompt.test.mjs
 ```
 
-## Package Structure
+## How a few things work
 
-### ai/ - AI and Voice Assistant Components
-
-This package contains all components related to the Aimybox AI integration:
-
-- **AimyboxManager.kt**: Manages the Aimybox voice assistant lifecycle, including starting/stopping recognition and handling timeouts
-- **AIResponseGenerator.kt**: Generates contextual responses for various scenarios (greetings, well-being checks, etc.)
-
-### data/ - Data Models and Repositories
-
-This package handles all data-related functionality:
-
-- **EmergencyContact.kt**: Data class for emergency contact information
-- **Mood.kt**: Enum class representing different mood states for well-being tracking
-- **Reminder.kt**: Data class for medication reminders
-- **ReminderRepository.kt**: Repository for managing medication reminders
-- **UserPreferencesRepository.kt**: Repository for user preferences and settings
-- **WellBeingRepository.kt**: Repository for well-being tracking data
-- **WellBeingResponse.kt**: Data class for well-being response records
-
-### service/ - Background Services and Receivers
-
-This package contains background services and broadcast receivers:
-
-- **MorningGreetingReceiver.kt**: Handles morning greeting notifications
-- **ReminderNotificationService.kt**: Manages medication reminder scheduling and notifications
-- **ReminderReceiver.kt**: Handles reminder broadcast events
-- **TextToSpeechService.kt**: Manages text-to-speech functionality
-- **VoiceActivationService.kt**: Handles voice activation (e.g., "Hey ElderEase")
-- **WellBeingReceiver.kt**: Handles well-being check notifications
-
-### ui/theme/ - UI Themes and Styling
-
-This package contains the application's theme definitions:
-
-- **Color.kt**: Color palette definitions
-- **Theme.kt**: Theme composition and styling
-- **Type.kt**: Typography definitions
-
-## Main Application Components
-
-### ElderEaseApplication.kt
-
-The custom Application class that initializes the Aimybox SDK and provides it to the rest of the application.
-
-### ElderEaseMainActivity.kt
-
-The main entry point of the application after the initial setup. This activity provides:
-
-- Quick access to all major features
-- Voice assistant activation
-- Navigation to other screens
-- Emergency SOS functionality
-
-### AliasSetupActivity.kt
-
-The first-time setup screen where users enter their preferred name/alias.
-
-### ChatDialog.kt
-
-The chat interface component that allows users to interact with the AI assistant through text input.
-
-### WellBeingDialog.kt
-
-The well-being check component that allows users to report their daily mood.
-
-### RemindersDialog.kt
-
-The medication reminder management component that allows users to view and manage their medication schedule.
-
-### SettingsDialog.kt
-
-The settings component that allows users to customize their experience.
-
-## Data Flow
-
-The application follows a unidirectional data flow pattern:
-
-1. **UI Components** trigger actions based on user input
-2. **Repositories** handle data operations (local storage, API calls)
-3. **Services** perform background operations (notifications, TTS)
-4. **AI Components** process voice/text input and generate responses
-5. **UI Components** update based on data changes
-
-## Dependency Injection
-
-The application uses constructor injection for dependencies:
-
-- Repositories are injected into activities/services
-- Services are initialized in the Application class
-- AI components are managed through the AimyboxManager
-
-## Testing
-
-The application includes both unit tests and instrumented tests:
-
-- Unit tests are located in `src/test/`
-- Instrumented tests are located in `src/androidTest/`
-
-## Build Configuration
-
-The project uses Gradle with Kotlin DSL for build configuration:
-
-- **build.gradle.kts**: Main build configuration
-- **gradle/libs.versions.toml**: Dependency version management
-- **proguard-rules.pro**: ProGuard configuration for release builds
-
-## Resources
-
-The application resources are organized in the `res/` directory:
-
-- **drawable/**: Image resources
-- **mipmap/**: Launcher icons
-- **values/**: String, color, and theme resources
-- **xml/**: Configuration files (backup rules, data extraction rules)
+- **Language**: `AppSettings.language` is provided to every screen via `ElderEaseAppTheme`; UI text uses
+  `tr("English", "Filipino")`. The same setting picks the speech recognizer and TTS language and is sent to the backend.
+- **Large text** scales all `sp` sizes by 1.3× through `LocalDensity`; **high contrast** swaps the colour scheme.
+- **Reminders** are one-shot exact alarms; each receiver schedules the next one. `BootReceiver` and
+  `ElderEaseApplication` put them back after a reboot or update.
+- **SOS** shows a 10-second cancellable countdown, then `EmergencyHelper.triggerSos` texts (with location) and calls.

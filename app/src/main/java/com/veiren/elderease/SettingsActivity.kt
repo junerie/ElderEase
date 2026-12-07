@@ -1,372 +1,277 @@
 package com.veiren.elderease
 
+import android.Manifest
 import android.content.Intent
+import androidx.core.net.toUri
+import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Switch
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.veiren.elderease.data.AppLanguage
+import com.veiren.elderease.data.AppSettings
 import com.veiren.elderease.data.EmergencyContact
 import com.veiren.elderease.data.UserPreferencesRepository
-import com.veiren.elderease.service.AutomatedVoiceAssistantScheduler
-import com.veiren.elderease.ui.theme.ElderEaseTheme
+import com.veiren.elderease.emergency.EmergencyHelper
+import com.veiren.elderease.service.AlarmScheduler
+import com.veiren.elderease.ui.theme.ElderEaseAppTheme
+import com.veiren.elderease.ui.theme.tr
 import kotlinx.coroutines.launch
 
 class SettingsActivity : ComponentActivity() {
-    // This repository can be initialized lazily or in onCreate
-    private val userPreferencesRepository: UserPreferencesRepository by lazy {
-        UserPreferencesRepository(this)
-    }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-
+        val repository = UserPreferencesRepository(applicationContext)
         setContent {
-            ElderEaseTheme {
+            ElderEaseAppTheme {
                 SettingsScreen(
-                    onAboutClick = { openAbout() },
-                    onMedicationRemindersClick = { openMedicationReminders() },
-                    userPreferencesRepository = userPreferencesRepository
+                    repository = repository,
+                    onBack = { finish() },
+                    onOpenReminders = { startActivity(Intent(this, MedicationReminderActivity::class.java)) },
+                    onOpenAbout = { startActivity(Intent(this, AboutActivity::class.java)) },
                 )
             }
         }
     }
-
-    private fun openAbout() {
-        val intent = Intent(this, AboutActivity::class.java)
-        startActivity(intent)
-    }
-
-    private fun openMedicationReminders() {
-        val intent = Intent(this, MedicationReminderActivity::class.java)
-        startActivity(intent)
-    }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
-    onAboutClick: () -> Unit,
-    onMedicationRemindersClick: () -> Unit,
-    userPreferencesRepository: UserPreferencesRepository
+    repository: UserPreferencesRepository,
+    onBack: () -> Unit,
+    onOpenReminders: () -> Unit,
+    onOpenAbout: () -> Unit,
 ) {
-    var isVoiceFeedbackEnabled by remember { mutableStateOf(true) }
-    var isNotificationsEnabled by remember { mutableStateOf(true) }
-    var isLargeTextEnabled by remember { mutableStateOf(false) }
-    var isAutomatedVoiceAssistantEnabled by remember { mutableStateOf(true) }
-    var showEmergencyContactDialog by remember { mutableStateOf(false) }
-    var showAliasDialog by remember { mutableStateOf(false) }
-    var emergencyContactName by remember { mutableStateOf("") }
-    var emergencyContactNumber by remember { mutableStateOf("") }
-    var emergencyContact by remember { mutableStateOf<Pair<String, String>?>(null) }
-    var userAlias by remember { mutableStateOf("") }
-    var aliasInput by remember { mutableStateOf("") }
-
-    // Get the coroutine scope and context, which are safe to use here
-    val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val settings by repository.getSettings().collectAsState(initial = AppSettings())
+    val alias by repository.getUserAlias().collectAsState(initial = null)
+    val contact by repository.getEmergencyContact().collectAsState(initial = null)
 
-    // Use LaunchedEffect to load data when the composable enters the composition
-    LaunchedEffect(key1 = Unit) {
-        userPreferencesRepository.getEmergencyContact().collect { contact ->
-            contact?.let {
-                emergencyContact = it.name to it.phoneNumber
-            }
-        }
-        
-        userPreferencesRepository.getUserAlias().collect { alias ->
-            alias?.let {
-                userAlias = it
-                aliasInput = it
-            }
-        }
-    }
+    var showContactDialog by remember { mutableStateOf(false) }
+    var showAliasDialog by remember { mutableStateOf(false) }
 
-    // Emergency Contact Dialog
-    if (showEmergencyContactDialog) {
-        AlertDialog(
-            onDismissRequest = { showEmergencyContactDialog = false },
-            title = { Text("Set Emergency Contact") },
-            text = {
-                Column {
-                    OutlinedTextField(
-                        value = emergencyContactName,
-                        onValueChange = { emergencyContactName = it },
-                        label = { Text("Contact Name") },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = emergencyContactNumber,
-                        onValueChange = { emergencyContactNumber = it },
-                        label = { Text("Phone Number") },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 8.dp)
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        if (emergencyContactName.isNotBlank() && emergencyContactNumber.isNotBlank()) {
-                            // Save to repository using the coroutine scope
-                            scope.launch {
-                                userPreferencesRepository.saveEmergencyContact(
-                                    EmergencyContact(emergencyContactName, emergencyContactNumber)
-                                )
-                            }
-                            emergencyContactName = ""
-                            emergencyContactNumber = ""
-                            showEmergencyContactDialog = false
-                        }
-                    }
-                ) {
-                    Text("Save")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showEmergencyContactDialog = false }) {
-                    Text("Cancel")
-                }
-            }
-        )
-    }
-    
-    // Alias Dialog
-    if (showAliasDialog) {
-        AlertDialog(
-            onDismissRequest = { showAliasDialog = false },
-            title = { Text("Set Your Alias") },
-            text = {
-                Column {
-                    OutlinedTextField(
-                        value = aliasInput,
-                        onValueChange = { aliasInput = it },
-                        label = { Text("Your Name/Alias") },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        if (aliasInput.isNotBlank()) {
-                            // Save to repository using the coroutine scope
-                            scope.launch {
-                                userPreferencesRepository.saveUserAlias(aliasInput)
-                            }
-                            userAlias = aliasInput
-                            showAliasDialog = false
-                        }
-                    }
-                ) {
-                    Text("Save")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showAliasDialog = false }) {
-                    Text("Cancel")
-                }
-            }
-        )
-    }
+    // Asked for when the emergency contact is saved, so SOS can act immediately later.
+    val sosPermissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { }
 
     Scaffold(
-        modifier = Modifier.fillMaxSize(),
         topBar = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Text(
-                    text = "Settings",
-                    fontSize = 24.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary
-                )
-            }
-        }
-    ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .padding(16.dp)
-        ) {
-            // Display current alias
-            if (userAlias.isNotBlank()) {
-                Text(
-                    text = "Hello, $userAlias!",
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(bottom = 16.dp)
-                )
-            }
-            
-            TextButton(
-                onClick = { showAliasDialog = true },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 16.dp)
-            ) {
-                Text(
-                    text = if (userAlias.isNotBlank()) "Change Your Alias" else "Set Your Alias",
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-
-            SettingItem(
-                title = "Voice Feedback",
-                description = "Enable voice responses to your commands",
-                isChecked = isVoiceFeedbackEnabled,
-                onCheckedChange = { isVoiceFeedbackEnabled = it }
-            )
-
-            SettingItem(
-                title = "Notifications",
-                description = "Enable reminder notifications",
-                isChecked = isNotificationsEnabled,
-                onCheckedChange = { isNotificationsEnabled = it }
-            )
-
-            SettingItem(
-                title = "Large Text",
-                description = "Increase text size for better visibility",
-                isChecked = isLargeTextEnabled,
-                onCheckedChange = { isLargeTextEnabled = it }
-            )
-
-            SettingItem(
-                title = "Automated Voice Assistant",
-                description = "Enable daily voice check-ins (5AM, 12PM, 5PM)",
-                isChecked = isAutomatedVoiceAssistantEnabled,
-                onCheckedChange = { 
-                    isAutomatedVoiceAssistantEnabled = it
-                    // Enable or disable the automated voice assistant
-                    val scheduler = AutomatedVoiceAssistantScheduler(context)
-                    if (it) {
-                        scheduler.scheduleDailyChecks()
-                    } else {
-                        scheduler.cancelScheduledChecks()
+            TopAppBar(
+                title = { Text(tr("Settings", "Settings"), fontWeight = FontWeight.Bold, fontSize = 24.sp) },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = tr("Back", "Bumalik"))
                     }
                 }
             )
+        }
+    ) { padding ->
+        Column(
+            Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            SectionTitle(tr("About you", "Tungkol sa iyo"))
+            ValueRow(
+                title = tr("Your name", "Ang pangalan mo"),
+                value = alias ?: "—",
+                button = tr("Change", "Palitan"),
+                onClick = { showAliasDialog = true }
+            )
 
-            TextButton(
-                onClick = { showEmergencyContactDialog = true },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 32.dp)
-            ) {
-                Text(
-                    text = "Set Emergency Contact",
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold
-                )
+            SectionTitle(tr("Emergency contact", "Emergency contact"))
+            ValueRow(
+                title = contact?.name ?: tr("Not set", "Wala pa"),
+                value = contact?.phoneNumber ?: tr("SOS will call this person.", "Ito ang tatawagan ng SOS."),
+                button = if (contact == null) tr("Add", "Magdagdag") else tr("Change", "Palitan"),
+                onClick = { showContactDialog = true }
+            )
+            contact?.let { saved ->
+                OutlinedButton(onClick = { EmergencyHelper.call(context, saved.phoneNumber) }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+                    Text(tr("Test call", "Subukang tumawag"), fontSize = 18.sp)
+                }
             }
+            ToggleRow(
+                tr("Send my location with SOS", "Ipadala ang lokasyon ko kasama ng SOS"),
+                tr("Your family gets a map link by text.", "Makakatanggap ang pamilya ng map link sa text."),
+                settings.shareLocationInSos
+            ) { scope.launch { repository.setShareLocationInSos(it) } }
+            ToggleRow(
+                tr("Tell family about missed medicine", "Abisuhan ang pamilya kapag hindi nainom ang gamot"),
+                tr("Texts your contact if a dose isn't confirmed after 30 minutes.", "Ite-text ang contact kapag hindi nakumpirma ang gamot pagkalipas ng 30 minuto."),
+                settings.notifyFamilyOnMissedDose
+            ) { scope.launch { repository.setNotifyFamilyOnMissedDose(it) } }
 
-            // Display current emergency contact
-            emergencyContact?.let { contact ->
-                Column(modifier = Modifier.padding(top = 8.dp)) {
-                    Text(
-                        text = "Emergency Contact: ${contact.first}",
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold
+            SectionTitle(tr("Language", "Wika"))
+            AppLanguage.entries.forEach { language ->
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    RadioButton(
+                        selected = settings.language == language,
+                        onClick = { scope.launch { repository.setLanguage(language) } }
                     )
-                    Text(
-                        text = "Number: ${contact.second}",
-                        fontSize = 14.sp
-                    )
+                    Text(language.displayName, fontSize = 20.sp)
                 }
             }
 
-            TextButton(
-                onClick = { onMedicationRemindersClick() },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 16.dp)
-            ) {
-                Text(
-                    text = "Manage Medication Reminders",
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold
-                )
+            SectionTitle(tr("Display", "Display"))
+            ToggleRow(tr("Large text", "Malaking text"), tr("Makes all text bigger.", "Pinalalaki ang lahat ng text."), settings.largeText) {
+                scope.launch { repository.setLargeText(it) }
+            }
+            ToggleRow(tr("High contrast", "High contrast"), tr("Black background with bright text.", "Itim na background at maliwanag na text."), settings.highContrast) {
+                scope.launch { repository.setHighContrast(it) }
             }
 
-            TextButton(
-                onClick = { onAboutClick() },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 16.dp)
-            ) {
-                Text(
-                    text = "About ElderEase",
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold
+            SectionTitle(tr("Voice and reminders", "Boses at paalala"))
+            ToggleRow(tr("Speak replies out loud", "Basahin nang malakas ang mga sagot"), null, settings.voiceFeedback) {
+                scope.launch { repository.setVoiceFeedback(it) }
+            }
+            ToggleRow(
+                tr("Daily check-ins", "Araw-araw na kumustahan"),
+                tr("7 AM, 12 PM and 5 PM", "7 AM, 12 PM at 5 PM"),
+                settings.dailyCheckIns
+            ) { enabled ->
+                scope.launch { repository.setDailyCheckIns(enabled) }
+                if (enabled) AlarmScheduler.scheduleAllCheckIns(context) else AlarmScheduler.cancelAllCheckIns(context)
+            }
+            if (!AlarmScheduler.canScheduleExact(context) && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                ValueRow(
+                    title = tr("Reminders may be late", "Maaaring ma-late ang mga paalala"),
+                    value = tr("Allow \"Alarms & reminders\" so medicine reminders ring on time.",
+                        "Payagan ang \"Alarms & reminders\" para tumunog sa tamang oras ang paalala sa gamot."),
+                    button = tr("Allow", "Payagan"),
+                    onClick = {
+                        context.startActivity(
+                            Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, "package:${context.packageName}".toUri())
+                        )
+                    }
                 )
             }
+            OutlinedButton(onClick = onOpenReminders, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+                Text(tr("Manage medication reminders", "Ayusin ang paalala sa gamot"), fontSize = 18.sp)
+            }
+            OutlinedButton(onClick = onOpenAbout, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+                Text(tr("About ElderEase", "Tungkol sa ElderEase"), fontSize = 18.sp)
+            }
+        }
+    }
+
+    if (showAliasDialog) {
+        TextInputDialog(
+            title = tr("What should I call you?", "Ano ang itatawag ko sa iyo?"),
+            initial = alias.orEmpty(),
+            label = tr("Your name", "Ang pangalan mo"),
+            onDismiss = { showAliasDialog = false },
+            onSave = { value ->
+                scope.launch { repository.saveUserAlias(value) }
+                showAliasDialog = false
+            }
+        )
+    }
+
+    if (showContactDialog) {
+        ContactDialog(
+            initial = contact,
+            onDismiss = { showContactDialog = false },
+            onSave = { saved ->
+                scope.launch { repository.saveEmergencyContact(saved) }
+                showContactDialog = false
+                sosPermissions.launch(
+                    arrayOf(Manifest.permission.CALL_PHONE, Manifest.permission.SEND_SMS, Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+                )
+            }
+        )
+    }
+}
+
+@Composable
+private fun SectionTitle(text: String) {
+    Text(text, fontSize = 22.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 8.dp))
+}
+
+@Composable
+private fun ToggleRow(title: String, description: String?, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, fontSize = 19.sp, fontWeight = FontWeight.Medium)
+            description?.let { Text(it, fontSize = 16.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        }
+        Switch(checked = checked, onCheckedChange = onChange)
+    }
+}
+
+@Composable
+private fun ValueRow(title: String, value: String, button: String, onClick: () -> Unit) {
+    Card(Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(title, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                Text(value, fontSize = 17.sp)
+            }
+            Button(onClick = onClick, modifier = Modifier.heightIn(min = 52.dp)) { Text(button, fontSize = 18.sp) }
         }
     }
 }
 
 @Composable
-fun SettingItem(
-    title: String,
-    description: String,
-    isChecked: Boolean,
-    onCheckedChange: (Boolean) -> Unit
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 8.dp)
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = description,
-                    fontSize = 14.sp,
-                    color = androidx.compose.ui.graphics.Color.Gray
-                )
+private fun TextInputDialog(title: String, initial: String, label: String, onDismiss: () -> Unit, onSave: (String) -> Unit) {
+    var value by remember { mutableStateOf(initial) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title, fontWeight = FontWeight.Bold) },
+        text = {
+            OutlinedTextField(value = value, onValueChange = { value = it }, label = { Text(label) }, singleLine = true,
+                textStyle = LocalTextStyle.current.copy(fontSize = 20.sp), modifier = Modifier.fillMaxWidth())
+        },
+        confirmButton = { Button(onClick = { onSave(value) }, enabled = value.isNotBlank()) { Text(tr("Save", "I-save")) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(tr("Cancel", "Kanselahin")) } }
+    )
+}
+
+@Composable
+private fun ContactDialog(initial: EmergencyContact?, onDismiss: () -> Unit, onSave: (EmergencyContact) -> Unit) {
+    var name by remember { mutableStateOf(initial?.name.orEmpty()) }
+    var phone by remember { mutableStateOf(initial?.phoneNumber.orEmpty()) }
+    val validPhone = EmergencyHelper.cleanNumber(phone).count { it.isDigit() } >= 7
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(tr("Emergency contact", "Emergency contact"), fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text(tr("Name (e.g. Anak – Maria)", "Pangalan (hal. Anak – Maria)")) },
+                    singleLine = true, textStyle = LocalTextStyle.current.copy(fontSize = 20.sp), modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = phone, onValueChange = { phone = it }, label = { Text(tr("Phone number", "Numero ng telepono")) },
+                    singleLine = true, isError = phone.isNotBlank() && !validPhone,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                    textStyle = LocalTextStyle.current.copy(fontSize = 20.sp), modifier = Modifier.fillMaxWidth())
             }
-            Switch(
-                checked = isChecked,
-                onCheckedChange = onCheckedChange
-            )
-        }
-    }
+        },
+        confirmButton = {
+            Button(onClick = { onSave(EmergencyContact(name.trim(), phone.trim())) }, enabled = name.isNotBlank() && validPhone) {
+                Text(tr("Save", "I-save"))
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(tr("Cancel", "Kanselahin")) } }
+    )
 }

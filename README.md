@@ -1,174 +1,80 @@
-# ElderEase - Your Personal AI Companion for Independent Senior Living
+# ElderEase — Your Personal AI Companion for Independent Senior Living
 
-## 🧓 Overview
+ElderEase is an Android app for older adults who live on their own. It speaks and listens in
+**English or Filipino**, reminds them to take their medicine, checks in on how they feel, and
+calls and texts their family when they press **SOS**.
 
-ElderEase is a voice-controlled Android assistant designed specifically for elderly users — powered by Aimybox AI for smart, natural conversations. It provides offline-friendly support, reminders, and emergency response tools — all through a simple and intuitive interface.
+## Features
 
-## 🩺 Problem
+| | |
+|---|---|
+| 🎙️ **Talk or type** | Tap the big microphone and speak, or use Chat. Works in English and Filipino/Tagalog. |
+| 🤖 **AI assistant (Claude)** | Warm, short, spoken answers from Claude through a small backend. Falls back to built-in offline replies when there is no internet. |
+| 🗣️ **Voice commands** | "Tulong!" / "Help!" → SOS · "Tawagan si anak" / "Call my daughter" → calls family · "Nainom ko na" / "I took my medicine" → logs the dose · "Paalala" / "Reminders" → opens reminders |
+| 🆘 **SOS** | 10-second countdown (cancel if it was an accident), then calls the emergency contact and texts them a Google Maps link to your location. |
+| 💊 **Medicine reminders** | Exact-time alarms with a spoken reminder and a **"Nainom ko na / I took it"** button. If a dose isn't confirmed within 30 minutes, the family contact gets a text. Alarms come back after the phone restarts. |
+| ❤️ **Mood check-ins** | Daily "How are you feeling?" with a two-week mood history. Flags a run of hard days. |
+| ⏰ **Daily check-ins** | Spoken greetings at 7 AM, 12 PM and 5 PM (can be turned off). |
+| 👓 **Accessibility** | Large text mode, high-contrast mode (black/yellow), big buttons, everything read aloud. |
 
-Many seniors who live alone often:
+ElderEase does not replace a doctor or emergency services. In immediate danger, call **911**.
 
-- Forget to take medication on time
-- Feel socially isolated or anxious
-- Struggle with complex smartphone apps and small interfaces
-- Find it hard to call for help quickly in emergencies
+## Build and run
 
-## 💡 Solution
+Requirements: Android Studio (or JDK 17+ and the Android SDK, platform 36).
 
-ElderEase addresses these challenges with a specialized design focused on accessibility and ease of use for seniors.
-
-## 🔑 Key Features
-
-### 🎙️ Aimybox AI Voice Assistant
-- Natural two-way conversation using Aimybox's speech recognition and TTS
-- Works both online and offline for essential tasks
-- Can answer general questions, tell jokes, share news, or read weather updates
-- Learns user preferences over time (custom greetings, responses, etc.)
-
-### 💬 Chatbox + Voice Interface
-- "Talk or type" design for accessibility — supports both text and speech
-- Built-in Aimybox Chat Dialog with memory of past interactions
-- Voice activation command: "Hey ElderEase"
-
-### ⏰ Smart Reminders
-- Medication reminders with voice and vibration alerts
-- Scheduled daily well-being checks ("How are you feeling today?")
-- Custom reminders for appointments or meals
-
-### 🆘 Emergency SOS System
-- One-tap SOS button (and voice command: "Help!")
-- Automatically calls pre-set emergency contacts
-- Sends location info and text message to family members (optional with permissions)
-
-### ❤️ Well-Being & Mood Tracking
-- Simple daily mood input (Great / Good / Okay / Not Good)
-- Tracks trends and provides caring feedback via voice
-- Optional data sync with caregivers or doctors
-
-### 📞 Voice-Activated Actions
-- Call or message family by saying "Call my daughter" or "Send message to John"
-- Control device features like brightness and volume hands-free
-
-### 🧠 Personalized AI Experience
-- Uses Aimybox Manager for customizable skills and dialogue scenarios
-- Can integrate with external APIs (weather, news, reminders, etc.)
-- Private and secure — minimal cloud dependency
-
-## 🌐 Tech Stack
-
-- **Android (Kotlin, Jetpack Compose)** for accessibility-first UI
-- **Aimybox SDK** for speech processing and AI dialogue management
-- **TextToSpeech (TTS) + SpeechRecognizer** for offline voice control
-- **DataStore** for local data storage (preferences, reminders, mood tracking)
-- **Coroutines** for background task handling
-
-## 📱 UI/UX Design Principles
-
-ElderEase follows these design principles to ensure accessibility for seniors:
-
-1. **Large Touch Targets** - All buttons and interactive elements are at least 48dp
-2. **High Contrast** - Clear visual hierarchy with sufficient color contrast
-3. **Simple Navigation** - Minimal screens with clear purpose
-4. **Voice First** - Voice commands as primary interaction method
-5. **Text Alternative** - All voice features have text alternatives
-6. **Consistent Feedback** - Visual, auditory, and haptic feedback for all actions
-
-## 🚀 Getting Started
-
-### Prerequisites
-- Android Studio with Kotlin support
-- Android device or emulator running Android 6.0 (API level 23) or higher
-- Aimybox account (free to create at [aimybox.com](https://aimybox.com))
-
-### Setup Instructions
-
-1. Clone the repository
-2. Open the project in Android Studio
-3. Create an Aimybox account and project at [https://aimybox.com](https://aimybox.com)
-4. Enable the voice skills you want to use
-5. Copy your project's API key from the project settings
-6. In `ElderEaseApplication.kt`, replace the placeholder API key:
-   ```kotlin
-   private const val AIMYBOX_API_KEY = "your-actual-aimybox-api-key"
-   ```
-7. Sync the project with Gradle files
-8. Build and run the application on your device or emulator
-
-## 🏗️ Architecture
-
-The app follows a clean architecture pattern with the following components:
-
-```
-app/
-├── src/main/java/com/veiren/elderease/
-│   ├── ai/                 # Aimybox integration and AI services
-│   ├── data/               # Data models and repositories
-│   ├── service/            # Background services and receivers
-│   ├── ui/                 # UI components and themes
-│   ├── ElderEaseMainActivity.kt  # Main application entry point
-│   ├── ChatDialog.kt       # Chat interface component
-│   ├── WellBeingDialog.kt  # Well-being tracking component
-│   ├── RemindersDialog.kt  # Medication reminders component
-│   └── SettingsDialog.kt   # Application settings component
-```
-
-## 🧪 Testing
-
-The app includes both unit tests and instrumented tests:
-
-- Unit tests are located in `src/test/`
-- Instrumented tests are located in `src/androidTest/`
-
-To run tests:
 ```bash
-# Run unit tests
-./gradlew test
-
-# Run instrumented tests
-./gradlew connectedAndroidTest
+./gradlew :app:assembleDebug
 ```
 
-## 🛡️ Privacy & Security
+The APK is written to `app/build/outputs/apk/debug/app-debug.apk`. Run the unit tests with:
 
-ElderEase is designed with privacy in mind:
+```bash
+./gradlew :app:testDebugUnitTest
+```
 
-- **Minimal Data Collection** - Only collects necessary data for app functionality
-- **Local Storage** - Most data is stored locally on the device
-- **Permission Control** - Requests only essential permissions with clear explanations
-- **Offline First** - Core features work without internet connectivity
+On first launch, the app asks for the user's name and language. Then open **Settings** to add an
+**emergency contact**. The app will ask for permission to call, text and read location, which SOS needs.
 
-## 🌟 Vision
+## AI backend
 
-To create an Alexa-style digital care companion, but one that is:
+The Anthropic API key must **never** be put in the app: anyone can unpack an APK and read it. Instead, the
+app talks to the small server in [`backend/`](backend/), which holds the key and calls Claude
+(`claude-opus-5-5`).
 
-- **Simpler** - For elderly users with limited tech experience
-- **Offline-first** - To work without constant internet
-- **More empathetic** - Designed around companionship and well-being rather than productivity
+Without a backend, the app still works and uses its offline replies.
 
-## 🤝 Contributing
+### 1. Run the backend
 
-We welcome contributions from the community! To contribute:
+```bash
+cd backend
+npm install
+cp .env.example .env    # then fill in ANTHROPIC_API_KEY and APP_TOKEN
+npm start
+```
 
-1. Fork the repository
-2. Create a feature branch (`git checkout -b feature/AmazingFeature`)
-3. Commit your changes (`git commit -m 'Add some AmazingFeature'`)
-4. Push to the branch (`git push origin feature/AmazingFeature`)
-5. Open a Pull Request
+For local testing you can sign in with `ant auth login` instead of putting an API key in `.env`.
 
-## 📄 License
+Deploy it anywhere that runs Node 20+ (Render, Railway, Fly.io, a VPS, …) and serve it over **HTTPS**.
 
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
+### 2. Point the app at it
 
-## 📞 Support
+Add these lines to `local.properties` in the project root. That file is git-ignored, so the values stay off GitHub:
 
-For issues, questions, or feedback, please:
+```properties
+elderease.backendUrl=https://your-backend.example.com
+elderease.appToken=the-same-APP_TOKEN-as-in-backend-.env
+```
 
-1. Check the [issues](https://github.com/your-username/elderease/issues) page
-2. Create a new issue if your problem isn't already reported
-3. Contact the development team at [support@elderease.com](mailto:support@elderease.com)
+Rebuild the app. **About → AI assistant: online** confirms that it picked the values up.
 
-## 🙏 Acknowledgments
+The app token stops casual misuse of your server. It can still be pulled out of the APK, so keep the
+backend's rate limit on and watch your usage in the Anthropic Console.
 
-- [Aimybox](https://aimybox.com) - For the amazing voice assistant SDK
-- All contributors who have helped shape ElderEase
-- The elderly community for inspiring this project
+## Project structure
+
+See [PROJECT_STRUCTURE.md](PROJECT_STRUCTURE.md).
+
+## Author
+
+Junerie N. Vicoy

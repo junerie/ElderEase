@@ -1,29 +1,27 @@
 package com.veiren.elderease
 
 import android.app.Application
-import android.content.Context
 import android.util.Log
-import com.veiren.elderease.service.AutomatedVoiceAssistantScheduler
+import com.veiren.elderease.service.BootReceiver
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 class ElderEaseApplication : Application() {
 
-    companion object {
-        private const val TAG = "ElderEaseApplication"
-    }
-
-    private lateinit var voiceAssistantScheduler: AutomatedVoiceAssistantScheduler
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     override fun onCreate() {
         super.onCreate()
-        try {
-            Log.d(TAG, "ElderEase initialized successfully")
-            
-            // Initialize and schedule automated voice assistant checks
-            voiceAssistantScheduler = AutomatedVoiceAssistantScheduler(this)
-            voiceAssistantScheduler.scheduleDailyChecks()
-            Log.d(TAG, "Automated voice assistant checks scheduled")
-        } catch (e: Exception) {
-            Log.e(TAG, "Error initializing ElderEase", e)
+        // Make sure every saved reminder and check-in has an alarm (alarms are lost on
+        // reboot, app update, or when the user force-stops the app).
+        appScope.launch {
+            try {
+                BootReceiver.rescheduleAll(this@ElderEaseApplication)
+            } catch (e: Exception) {
+                Log.e("ElderEaseApplication", "Could not schedule alarms", e)
+            }
         }
     }
 }

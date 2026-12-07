@@ -1,201 +1,97 @@
 package com.veiren.elderease.service
 
-import android.app.AlarmManager
+import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
-import com.veiren.elderease.MainActivity
+import androidx.core.content.ContextCompat
+import com.veiren.elderease.AliasSetupActivity
 import com.veiren.elderease.R
-import java.util.Calendar
+import com.veiren.elderease.data.AppLanguage
 
+/** Builds and shows the app's notifications. */
 class ReminderNotificationService(private val context: Context) {
-    
+
     companion object {
         private const val CHANNEL_ID = "reminder_channel"
-        private const val CHANNEL_NAME = "Reminders"
-        private const val CHANNEL_DESCRIPTION = "Daily reminders for medication and activities"
-        private const val NOTIFICATION_ID_BASE = 1000
-        
-        // Expose the base ID for external use
-        fun getBaseNotificationId(): Int = NOTIFICATION_ID_BASE
+        private const val GENERAL_NOTIFICATION_ID = 1
+
+        fun medicationNotificationId(reminderId: Int) = reminderId
     }
-    
+
     init {
-        createNotificationChannel()
-    }
-    
-    private fun createNotificationChannel() {
-        // Create the NotificationChannel, but only on API 26+ because
-        // the NotificationChannel class is new and not in the support library
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
-                CHANNEL_ID,
-                CHANNEL_NAME,
-                NotificationManager.IMPORTANCE_HIGH
-            ).apply {
-                description = CHANNEL_DESCRIPTION
+            val channel = NotificationChannel(CHANNEL_ID, "Reminders", NotificationManager.IMPORTANCE_HIGH).apply {
+                description = "Medication reminders and daily check-ins"
                 enableVibration(true)
                 enableLights(true)
             }
-            // Register the channel with the system
-            val notificationManager: NotificationManager =
-                context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            notificationManager.createNotificationChannel(channel)
+            context.getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
         }
     }
-    
-    fun showReminderNotification(title: String, message: String) {
-        // Create an explicit intent for an Activity in your app
-        val intent = Intent(context, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+
+    private fun canNotify(): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+
+    private fun openAppIntent(): PendingIntent {
+        val intent = Intent(context, AliasSetupActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
-        val pendingIntent: PendingIntent = PendingIntent.getActivity(context, 0, intent, 
-            PendingIntent.FLAG_IMMUTABLE)
-        
-        val builder = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_launcher_foreground) // Replace with appropriate icon
+        return PendingIntent.getActivity(context, 0, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+    }
+
+    private fun baseBuilder(title: String, message: String) =
+        NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_launcher_foreground)
             .setContentTitle(title)
             .setContentText(message)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(message))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setContentIntent(pendingIntent)
+            .setContentIntent(openAppIntent())
             .setAutoCancel(true)
-            .setVibrate(longArrayOf(1000, 1000, 1000, 1000, 1000))
-            .setLights(android.graphics.Color.BLUE, 3000, 3000)
-        
-        with(NotificationManagerCompat.from(context)) {
-            // Request notification permission for Android 13+
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                // Permission should be requested in the activity
-                // This is just to ensure we have the permission before notifying
-            }
-            
-            // notificationId is a unique int for each notification that you must define
-            notify(System.currentTimeMillis().toInt() + getBaseNotificationId(), builder.build())
+            .setVibrate(longArrayOf(0, 1000, 500, 1000))
+
+    fun showReminderNotification(title: String, message: String, id: Int = GENERAL_NOTIFICATION_ID) {
+        if (!canNotify()) return
+        notifySafely(id, baseBuilder(title, message).build())
+    }
+
+    /** Medication notification with a big "I took it" / "Nainom ko na" button. */
+    fun showMedicationNotification(reminderId: Int, medicationName: String, language: AppLanguage) {
+        if (!canNotify()) return
+        val fil = language == AppLanguage.FILIPINO
+        val takenIntent = Intent(context, MedicationTakenReceiver::class.java)
+            .putExtra(AlarmScheduler.EXTRA_REMINDER_ID, reminderId)
+        val takenPending = PendingIntent.getBroadcast(
+            context, reminderId, takenIntent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val notification = baseBuilder(
+            if (fil) "Paalala sa Gamot" else "Medication Reminder",
+            if (fil) "Oras na para inumin ang iyong $medicationName." else "It's time to take your $medicationName."
+        )
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setAutoCancel(false)
+            .addAction(0, if (fil) "Nainom ko na" else "I took it", takenPending)
+            .build()
+        notifySafely(medicationNotificationId(reminderId), notification)
+    }
+
+    private fun notifySafely(id: Int, notification: android.app.Notification) {
+        try {
+            NotificationManagerCompat.from(context).notify(id, notification)
+        } catch (e: SecurityException) {
+            // Notification permission was revoked between the check and the call.
+            android.util.Log.w("ReminderNotification", "Notification permission missing", e)
         }
     }
-    
-    fun scheduleMedicationReminder(
-        medicationName: String,
-        hour: Int,
-        minute: Int,
-        reminderId: Int
-    ) {
-        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        val intent = Intent(context, ReminderReceiver::class.java).apply {
-            putExtra("medication_name", medicationName)
-            putExtra("reminder_id", reminderId)
-        }
-        
-        val pendingIntent = PendingIntent.getBroadcast(
-            context,
-            reminderId,
-            intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        
-        // Set the alarm time
-        val calendar = Calendar.getInstance().apply {
-            timeInMillis = System.currentTimeMillis()
-            set(Calendar.HOUR_OF_DAY, hour)
-            set(Calendar.MINUTE, minute)
-            set(Calendar.SECOND, 0)
-        }
-        
-        // If the time has already passed today, set for tomorrow
-        if (calendar.timeInMillis <= System.currentTimeMillis()) {
-            calendar.add(Calendar.DAY_OF_MONTH, 1)
-        }
-        
-        // Schedule the alarm
-        alarmManager.setRepeating(
-            AlarmManager.RTC_WAKEUP,
-            calendar.timeInMillis,
-            AlarmManager.INTERVAL_DAY, // Repeat daily
-            pendingIntent
-        )
-    }
-    
-    fun cancelMedicationReminder(reminderId: Int) {
-        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        val intent = Intent(context, ReminderReceiver::class.java)
-        val pendingIntent = PendingIntent.getBroadcast(
-            context,
-            reminderId,
-            intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        
-        alarmManager.cancel(pendingIntent)
-    }
-    
-    fun scheduleWellBeingReminder(hour: Int, minute: Int) {
-        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        val intent = Intent(context, WellBeingReceiver::class.java)
-        
-        val pendingIntent = PendingIntent.getBroadcast(
-            context,
-            999, // Well-being reminder ID
-            intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        
-        // Set the alarm time
-        val calendar = Calendar.getInstance().apply {
-            timeInMillis = System.currentTimeMillis()
-            set(Calendar.HOUR_OF_DAY, hour)
-            set(Calendar.MINUTE, minute)
-            set(Calendar.SECOND, 0)
-        }
-        
-        // If the time has already passed today, set for tomorrow
-        if (calendar.timeInMillis <= System.currentTimeMillis()) {
-            calendar.add(Calendar.DAY_OF_MONTH, 1)
-        }
-        
-        // Schedule the alarm to repeat daily
-        alarmManager.setRepeating(
-            AlarmManager.RTC_WAKEUP,
-            calendar.timeInMillis,
-            AlarmManager.INTERVAL_DAY,
-            pendingIntent
-        )
-    }
-    
-    fun scheduleMorningGreeting(hour: Int, minute: Int) {
-        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        val intent = Intent(context, MorningGreetingReceiver::class.java)
-        
-        val pendingIntent = PendingIntent.getBroadcast(
-            context,
-            888, // Morning greeting ID
-            intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        
-        // Set the alarm time
-        val calendar = Calendar.getInstance().apply {
-            timeInMillis = System.currentTimeMillis()
-            set(Calendar.HOUR_OF_DAY, hour)
-            set(Calendar.MINUTE, minute)
-            set(Calendar.SECOND, 0)
-        }
-        
-        // If the time has already passed today, set for tomorrow
-        if (calendar.timeInMillis <= System.currentTimeMillis()) {
-            calendar.add(Calendar.DAY_OF_MONTH, 1)
-        }
-        
-        // Schedule the alarm to repeat daily
-        alarmManager.setRepeating(
-            AlarmManager.RTC_WAKEUP,
-            calendar.timeInMillis,
-            AlarmManager.INTERVAL_DAY,
-            pendingIntent
-        )
-    }
+
+    fun cancel(id: Int) = NotificationManagerCompat.from(context).cancel(id)
 }

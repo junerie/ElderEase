@@ -4,13 +4,12 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -18,131 +17,72 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.veiren.elderease.ui.theme.ElderEaseTheme
+import com.veiren.elderease.ai.AssistantClient
+import com.veiren.elderease.ui.theme.ElderEaseAppTheme
+import com.veiren.elderease.ui.theme.tr
 
 class AboutActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            ElderEaseTheme {
-                AboutScreen()
-            }
+            ElderEaseAppTheme { AboutScreen(onBack = { finish() }) }
         }
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AboutScreen() {
+fun AboutScreen(onBack: () -> Unit) {
     Scaffold(
-        modifier = Modifier.fillMaxSize(),
         topBar = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Text(
-                    text = "About ElderEase",
-                    fontSize = 24.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary
-                )
-            }
+            TopAppBar(
+                title = { Text(tr("About ElderEase", "Tungkol sa ElderEase"), fontWeight = FontWeight.Bold, fontSize = 24.sp) },
+                navigationIcon = {
+                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = tr("Back", "Bumalik")) }
+                }
+            )
         }
-    ) { innerPadding ->
+    ) { padding ->
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .padding(16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+            Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+            Text("ElderEase", fontSize = 34.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+            Text(tr("Version", "Bersyon") + " ${BuildConfig.VERSION_NAME}", fontSize = 18.sp)
             Text(
-                text = "ElderEase",
-                fontSize = 32.sp,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary,
-                textAlign = TextAlign.Center,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 16.dp)
+                tr(
+                    "ElderEase is a friendly assistant for seniors who live independently. It helps with medicine reminders, daily check-ins, and getting help quickly in an emergency.",
+                    "Ang ElderEase ay isang magiliw na katulong para sa mga nakatatandang mag-isang namumuhay. Tumutulong ito sa paalala sa gamot, araw-araw na kumustahan, at mabilis na paghingi ng tulong kapag may emergency."
+                ),
+                fontSize = 19.sp,
+                textAlign = TextAlign.Center
             )
-            
+            Text(tr("Features", "Mga Tampok"), fontSize = 22.sp, fontWeight = FontWeight.Bold)
             Text(
-                text = "Version 1.0",
+                tr(
+                    "• Talk or type in English or Filipino\n• AI assistant powered by Claude (with offline replies)\n• Medicine reminders with \"I took it\" button\n• Family is texted if a dose is missed\n• SOS calls and texts your family with your location\n• Mood history\n• Large text and high-contrast modes",
+                    "• Magsalita o mag-type sa English o Filipino\n• AI assistant na pinapagana ng Claude (may offline na sagot)\n• Paalala sa gamot na may \"Nainom ko na\" button\n• Ite-text ang pamilya kapag hindi nainom ang gamot\n• Tatawagan at ite-text ng SOS ang pamilya kasama ang lokasyon\n• Kasaysayan ng pakiramdam\n• Malaking text at high contrast"
+                ),
                 fontSize = 18.sp,
-                color = androidx.compose.ui.graphics.Color.Gray,
-                textAlign = TextAlign.Center,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 32.dp)
-            )
-            
-            Text(
-                text = "ElderEase is a digital assistant designed specifically for elderly users living alone. " +
-                        "It provides voice-controlled assistance for daily tasks, medication reminders, " +
-                        "well-being checks, and emergency support.",
-                fontSize = 16.sp,
-                textAlign = TextAlign.Center,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 24.dp)
-            )
-            
-            Text(
-                text = "Key Features:",
-                fontSize = 20.sp,
-                fontWeight = FontWeight.Bold,
-                textAlign = TextAlign.Center,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 16.dp)
-            )
-            
-            Text(
-                text = "• Voice-controlled interface - no typing required\n" +
-                        "• Simple, large buttons for easy interaction\n" +
-                        "• Daily well-being check-ins\n" +
-                        "• Medication reminders\n" +
-                        "• SOS emergency button\n" +
-                        "• Offline functionality",
-                fontSize = 16.sp,
-                textAlign = TextAlign.Left,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 24.dp)
-            )
-            
-            Text(
-                text = "Designed with simplicity and accessibility in mind, " +
-                        "ElderEase helps seniors stay connected, organized, and safe.",
-                fontSize = 16.sp,
-                textAlign = TextAlign.Center,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 32.dp)
+                modifier = Modifier.fillMaxWidth()
             )
             Text(
-                text = "Author", // Corrected: Removed the colon for a cleaner title
-                fontSize = 18.sp,
-                color = androidx.compose.ui.graphics.Color.Gray,
-                textAlign = TextAlign.Center,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 32.dp)// Reduced bottom padding
+                if (AssistantClient().isOnlineConfigured) tr("AI assistant: online", "AI assistant: online")
+                else tr("AI assistant: offline replies only", "AI assistant: offline na sagot lamang"),
+                fontSize = 17.sp
             )
-
             Text(
-                text = "Junerie N. Vicoy", // Corrected: Removed the trailing colon
-                fontSize = 18.sp,
-                color = androidx.compose.ui.graphics.Color.Gray,
+                tr("ElderEase does not replace a doctor or emergency services. In immediate danger, call 911.",
+                    "Hindi kapalit ng doktor o emergency services ang ElderEase. Kung may agarang panganib, tumawag sa 911."),
+                fontSize = 17.sp,
                 textAlign = TextAlign.Center,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 32.dp)
+                color = MaterialTheme.colorScheme.error
             )
+            Spacer(Modifier.height(8.dp))
+            Text(tr("Author", "May-akda"), fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Text("Junerie N. Vicoy", fontSize = 18.sp)
         }
     }
 }
