@@ -62,7 +62,9 @@ class RagRetrievalEvalTest {
             Triple("wellbeing_recent", "Recent Well-Being & Mood History", "wellbeing") to
                 "Recent daily well-being and mood check-ins: Mood was NOT_GOOD yesterday afternoon (felt slightly tired and dizzy after standing up).",
             Triple("user_profile", "User Profile & Emergency Contact", "profile") to
-                "User preferred name / alias: Lola Maria. Emergency contact is Juan Dela Cruz at phone number 09171234567."
+                "User preferred name / alias: Lola Maria. Emergency contact is Juan Dela Cruz at phone number 09171234567.",
+            Triple("vitals_recent", "Recent Blood Pressure, Heart Rate & Oxygen Readings", "vitals") to
+                "Recent smartwatch and manual health vitals:\n- Dec 09, 08:15: Blood Pressure 118/76 mmHg (NORMAL, source: HEALTH_CONNECT)\n- Dec 09, 08:16: Heart Rate 72 bpm (NORMAL, source: HEALTH_CONNECT)\n- Dec 09, 08:16: Oxygen SpO2 98% (NORMAL, source: HEALTH_CONNECT)"
         )
 
         for ((meta, content) in personalEntries) {
@@ -110,7 +112,10 @@ class RagRetrievalEvalTest {
             GoldenCase("Nalipong ko karon, unsa akong buhaton?", setOf("guide_bp_dizziness")),
             GoldenCase("Unsaon paglikay sa pagkadakin-as sa balay?", setOf("guide_fall_prevention")),
             GoldenCase("Sakit akong dughan ug lisod moginhawa", setOf("guide_emergency_red_flags")),
-            GoldenCase("Unsa akong tambal nga Metformin?", setOf("med_2"))
+            GoldenCase("Unsa akong tambal nga Metformin?", setOf("med_2")),
+            // Vitals (Smartwatch & Manual)
+            GoldenCase("What was my latest heart rate and oxygen SpO2 reading?", setOf("vitals_recent")),
+            GoldenCase("Kamusta ang recent blood pressure presyon reading ko?", setOf("vitals_recent"))
         )
 
         var hitsAt3 = 0

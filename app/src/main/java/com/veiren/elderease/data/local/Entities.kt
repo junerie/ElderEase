@@ -44,6 +44,21 @@ data class ChatMessageEntity(
     val timestamp: Long = System.currentTimeMillis()
 )
 
+@Entity(tableName = "vital_readings")
+data class VitalReadingEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val externalId: String? = null,
+    val type: String, // BLOOD_PRESSURE, HEART_RATE, SPO2
+    val systolicMmHg: Int? = null,
+    val diastolicMmHg: Int? = null,
+    val heartRateBpm: Int? = null,
+    val spo2Percent: Int? = null,
+    val source: String = "MANUAL", // HEALTH_CONNECT, MANUAL, VOICE
+    val severity: String = "NORMAL", // NORMAL, WATCH, URGENT
+    val notes: String = "",
+    val timestamp: Long = System.currentTimeMillis()
+)
+
 @Entity(tableName = "knowledge_chunks")
 data class KnowledgeChunkEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,

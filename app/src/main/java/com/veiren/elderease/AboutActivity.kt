@@ -7,18 +7,21 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.veiren.elderease.data.UserSettingsSnapshot
+import com.veiren.elderease.ui.components.AvatarMode
+import com.veiren.elderease.ui.components.ElderCard
+import com.veiren.elderease.ui.components.ElderStatusPill
+import com.veiren.elderease.ui.components.ElderTopBar
+import com.veiren.elderease.ui.components.IsometricAvatarView
+import com.veiren.elderease.ui.components.StatusTone
 import com.veiren.elderease.ui.theme.ElderEaseTheme
 
 class AboutActivity : ComponentActivity() {
@@ -39,33 +42,15 @@ class AboutActivity : ComponentActivity() {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AboutScreen(onBack: () -> Unit) {
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            TopAppBar(
-                navigationIcon = {
-                    IconButton(onClick = onBack, modifier = Modifier.size(52.dp)) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back"
-                        )
-                    }
-                },
-                title = {
-                    Text(
-                        text = "About ElderEase",
-                        style = MaterialTheme.typography.titleLarge
-                    )
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    titleContentColor = MaterialTheme.colorScheme.onPrimary,
-                    navigationIconContentColor = MaterialTheme.colorScheme.onPrimary
-                )
+            ElderTopBar(
+                title = "About ElderEase",
+                onNavigationClick = onBack
             )
         }
     ) { innerPadding ->
@@ -73,10 +58,16 @@ fun AboutScreen(onBack: () -> Unit) {
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .padding(20.dp)
+                .padding(horizontal = 16.dp, vertical = 18.dp)
                 .verticalScroll(rememberScrollState()),
-            horizontalAlignment = Alignment.CenterHorizontally
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
+            IsometricAvatarView(
+                mode = AvatarMode.IDLE,
+                modifier = Modifier.size(128.dp)
+            )
+
             Text(
                 text = "ElderEase",
                 style = MaterialTheme.typography.headlineLarge,
@@ -84,59 +75,56 @@ fun AboutScreen(onBack: () -> Unit) {
                 textAlign = TextAlign.Center
             )
 
-            Spacer(modifier = Modifier.height(6.dp))
-
-            Text(
-                text = "Version 2.1 • Private On-Device AI & Hybrid RAG",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center
+            ElderStatusPill(
+                text = "Version 2.5 • Hands-Free Voice & 1-Tap Offline AI",
+                tone = StatusTone.INFO
             )
 
-            Spacer(modifier = Modifier.height(20.dp))
+            ElderCard(contentPadding = PaddingValues(18.dp)) {
+                Text(
+                    text = "ElderEase is a privacy-first digital companion designed for seniors living independently. " +
+                        "It combines an on-device Hybrid RAG knowledge engine (Room + FTS4 + semantic embeddings), optional " +
+                        "local MediaPipe Gemma AI inference, smartwatch & BLE vital monitoring, fall detection, and an animated 3D voice companion — supporting English, Cebuano, and Taglish.",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
 
-            Text(
-                text = "ElderEase is a privacy-first digital companion designed for elderly users living independently. " +
-                    "It combines an on-device Hybrid RAG knowledge engine (Room + FTS4 + semantic embeddings) with optional " +
-                    "local MediaPipe Gemma AI inference and an animated isometric voice companion — supporting English, Cebuano, and Taglish.",
-                style = MaterialTheme.typography.bodyLarge,
-                textAlign = TextAlign.Center
-            )
+            ElderCard(contentPadding = PaddingValues(18.dp)) {
+                Text(
+                    text = "Key Capabilities",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    text = "• Hands-free \"Hey Ease\" / \"Hello Ease\" wake word (even when sleeping)\n" +
+                        "• Voice commands for YouTube Music, apps, flashlight, alarms & SOS\n" +
+                        "• 1-tap direct in-app offline AI model download (no browser or login)\n" +
+                        "• Smartwatch (Health Connect) & Bluetooth BLE vital monitoring\n" +
+                        "• 30-second Auto-Speak emergency check-in with Caregiver GPS SMS\n" +
+                        "• Phone Fall Detection & Nightly 8 PM Caregiver SMS digest\n" +
+                        "• 100% on-device Hybrid RAG in English, Cebuano & Taglish",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
 
-            Spacer(modifier = Modifier.height(24.dp))
-
-            Text(
-                text = "Key Features",
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            Text(
-                text = "• Chat-first main screen with compact Speak and Emergency SOS buttons\n" +
-                    "• Animated 3D isometric voice companion that listens and speaks with you\n" +
-                    "• 100% on-device Hybrid RAG over medicines, mood logs, care notes & senior care guides\n" +
-                    "• Optional local Gemma .task SLM via MediaPipe Tasks GenAI\n" +
-                    "• English, Cebuano/Bisaya, and Tagalog/Taglish understanding",
-                style = MaterialTheme.typography.bodyLarge,
-                textAlign = TextAlign.Left,
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            Spacer(modifier = Modifier.height(28.dp))
-
-            Text(
-                text = "Author",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Text(
-                text = "Junerie N. Vicoy",
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onBackground
-            )
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.padding(top = 6.dp, bottom = 16.dp)
+            ) {
+                Text(
+                    text = "Author",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    text = "Junerie N. Vicoy",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onBackground
+                )
+            }
         }
     }
 }

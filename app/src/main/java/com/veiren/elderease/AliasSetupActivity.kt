@@ -6,6 +6,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -13,6 +14,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
+import com.veiren.elderease.ui.components.AvatarMode
+import com.veiren.elderease.ui.components.ElderCard
+import com.veiren.elderease.ui.components.ElderPrimaryButton
+import com.veiren.elderease.ui.components.IsometricAvatarView
 import com.veiren.elderease.ui.theme.ElderEaseTheme
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -77,59 +82,69 @@ fun AliasSetupScreen(onAliasSaved: (String, CoroutineScope) -> Unit) {
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
+            IsometricAvatarView(
+                mode = AvatarMode.IDLE,
+                modifier = Modifier.size(144.dp)
+            )
+
+            Spacer(modifier = Modifier.height(14.dp))
+
             Text(
-                text = "Welcome to ElderEase!",
+                text = "Welcome to ElderEase",
                 style = MaterialTheme.typography.headlineLarge,
                 color = MaterialTheme.colorScheme.primary,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(bottom = 16.dp)
+                textAlign = TextAlign.Center
             )
+
+            Spacer(modifier = Modifier.height(8.dp))
 
             Text(
-                text = "To personalize your experience, please tell us what we should call you:",
+                text = "Please tell us your name or preferred nickname so we can greet you warmly.",
                 style = MaterialTheme.typography.bodyLarge,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(bottom = 28.dp)
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
             )
-
-            OutlinedTextField(
-                value = alias,
-                onValueChange = {
-                    alias = it
-                    isError = false
-                },
-                label = { Text("Your Name / Alias") },
-                isError = isError,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 8.dp),
-                singleLine = true
-            )
-
-            if (isError) {
-                Text(
-                    text = "Please enter a name",
-                    color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.padding(bottom = 16.dp)
-                )
-            }
 
             Spacer(modifier = Modifier.height(24.dp))
 
-            Button(
-                onClick = {
-                    if (alias.isNotBlank()) {
-                        onAliasSaved(alias.trim(), scope)
-                    } else {
-                        isError = true
-                    }
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(60.dp)
-            ) {
-                Text(text = "Continue", style = MaterialTheme.typography.labelLarge)
+            ElderCard(contentPadding = PaddingValues(18.dp)) {
+                OutlinedTextField(
+                    value = alias,
+                    onValueChange = {
+                        alias = it
+                        isError = false
+                    },
+                    label = { Text("Your Name / Alias") },
+                    isError = isError,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true
+                )
+
+                if (isError) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "Please enter your name to continue",
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(18.dp))
+
+                ElderPrimaryButton(
+                    text = "Continue",
+                    onClick = {
+                        if (alias.isNotBlank()) {
+                            onAliasSaved(alias.trim(), scope)
+                        } else {
+                            isError = true
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(56.dp)
+                )
             }
         }
     }

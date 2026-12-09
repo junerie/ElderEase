@@ -75,6 +75,24 @@ interface ChatMessageDao {
 }
 
 @Dao
+interface VitalReadingDao {
+    @Query("SELECT * FROM vital_readings ORDER BY timestamp DESC LIMIT :limit")
+    fun observeRecent(limit: Int = 50): Flow<List<VitalReadingEntity>>
+
+    @Query("SELECT * FROM vital_readings ORDER BY timestamp DESC LIMIT :limit")
+    suspend fun getRecent(limit: Int = 20): List<VitalReadingEntity>
+
+    @Query("SELECT EXISTS(SELECT 1 FROM vital_readings WHERE externalId = :externalId)")
+    suspend fun existsByExternalId(externalId: String): Boolean
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(entity: VitalReadingEntity): Long
+
+    @Query("DELETE FROM vital_readings WHERE id = :id")
+    suspend fun deleteById(id: Long)
+}
+
+@Dao
 interface KnowledgeChunkDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAll(chunks: List<KnowledgeChunkEntity>)

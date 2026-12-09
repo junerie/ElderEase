@@ -13,10 +13,10 @@ android {
 
     defaultConfig {
         applicationId = "com.veiren.elderease"
-        minSdk = 24
+        minSdk = 26
         targetSdk = 36
-        versionCode = 2
-        versionName = "2.0"
+        versionCode = 6
+        versionName = "2.5"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -93,6 +93,10 @@ dependencies {
 
     // MediaPipe Tasks GenAI (On-Device Gemma Local SLM)
     implementation(libs.mediapipe.tasks.genai)
+
+    // Health Connect (Smartwatch Vitals) & WorkManager (Background Monitoring)
+    implementation(libs.androidx.health.connect)
+    implementation(libs.androidx.work.runtime.ktx)
 
     // Testing Dependencies
     testImplementation(libs.junit)

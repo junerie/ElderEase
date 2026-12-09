@@ -96,30 +96,33 @@ fun IsometricAvatarView(
     }.coerceIn(0.08f, 1f)
 
     val accentColor = when (mode) {
-        AvatarMode.IDLE -> Color(0xFF0B5CAD)
-        AvatarMode.LISTENING -> Color(0xFF00897B)
-        AvatarMode.THINKING -> Color(0xFFD97706)
-        AvatarMode.SPEAKING -> Color(0xFF1E6B45)
-        AvatarMode.EMERGENCY -> Color(0xFFB71C1C)
+        AvatarMode.IDLE -> Color(0xFF1F6E66)
+        AvatarMode.LISTENING -> Color(0xFF2B8A7E)
+        AvatarMode.THINKING -> Color(0xFFA65A17)
+        AvatarMode.SPEAKING -> Color(0xFF2C6E49)
+        AvatarMode.EMERGENCY -> Color(0xFFC0392B)
     }
 
     val topFaceColor = when (mode) {
-        AvatarMode.EMERGENCY -> Color(0xFFFFCDD2)
-        AvatarMode.LISTENING -> Color(0xFFB2DFDB)
-        AvatarMode.THINKING -> Color(0xFFFEF3C7)
-        else -> Color(0xFFBFDBFE)
+        AvatarMode.EMERGENCY -> Color(0xFFFDECEA)
+        AvatarMode.LISTENING -> Color(0xFFE3F1EE)
+        AvatarMode.THINKING -> Color(0xFFFDF2E4)
+        AvatarMode.SPEAKING -> Color(0xFFE6F3EB)
+        AvatarMode.IDLE -> Color(0xFFD7ECE7)
     }
     val leftFaceColor = when (mode) {
-        AvatarMode.EMERGENCY -> Color(0xFFE57373)
-        AvatarMode.LISTENING -> Color(0xFF4DB6AC)
-        AvatarMode.THINKING -> Color(0xFFFBBF24)
-        else -> Color(0xFF60A5FA)
+        AvatarMode.EMERGENCY -> Color(0xFFE57368)
+        AvatarMode.LISTENING -> Color(0xFF56B0A4)
+        AvatarMode.THINKING -> Color(0xFFE3A15D)
+        AvatarMode.SPEAKING -> Color(0xFF5EAA7D)
+        AvatarMode.IDLE -> Color(0xFF479D93)
     }
     val rightFaceColor = when (mode) {
-        AvatarMode.EMERGENCY -> Color(0xFFC62828)
-        AvatarMode.LISTENING -> Color(0xFF00796B)
-        AvatarMode.THINKING -> Color(0xFFD97706)
-        else -> Color(0xFF1D4ED8)
+        AvatarMode.EMERGENCY -> Color(0xFFC0392B)
+        AvatarMode.LISTENING -> Color(0xFF1F6E66)
+        AvatarMode.THINKING -> Color(0xFFA65A17)
+        AvatarMode.SPEAKING -> Color(0xFF2C6E49)
+        AvatarMode.IDLE -> Color(0xFF17554F)
     }
 
     Canvas(modifier = modifier) {
@@ -248,7 +251,7 @@ fun IsometricAvatarView(
             lineTo(p4.x, p4.y)
             close()
         }
-        drawPath(visorPath, color = Color(0xFF0F172A))
+        drawPath(visorPath, color = Color(0xFF132226))
 
         // Eyes (Mata) on the Isometric Visor
         val pupilShiftU = when (mode) {

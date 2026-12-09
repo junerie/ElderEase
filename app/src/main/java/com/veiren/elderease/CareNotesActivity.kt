@@ -27,6 +27,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.veiren.elderease.data.CareNoteRepository
 import com.veiren.elderease.data.UserSettingsSnapshot
 import com.veiren.elderease.data.local.CareNoteEntity
+import com.veiren.elderease.ui.components.ElderCard
+import com.veiren.elderease.ui.components.ElderIconBadge
+import com.veiren.elderease.ui.components.ElderSectionHeader
+import com.veiren.elderease.ui.components.ElderStatusPill
+import com.veiren.elderease.ui.components.ElderTopBar
+import com.veiren.elderease.ui.components.StatusTone
 import com.veiren.elderease.ui.theme.ElderEaseTheme
 import kotlinx.coroutines.launch
 
@@ -71,31 +77,16 @@ fun CareNotesScreen(
         modifier = Modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            TopAppBar(
-                navigationIcon = {
-                    IconButton(onClick = onBack, modifier = Modifier.size(52.dp)) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back"
-                        )
-                    }
-                },
-                title = {
-                    Text(
-                        text = "Care Notes",
-                        style = MaterialTheme.typography.titleLarge
-                    )
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    titleContentColor = MaterialTheme.colorScheme.onPrimary,
-                    navigationIconContentColor = MaterialTheme.colorScheme.onPrimary
-                )
+            ElderTopBar(
+                title = "Care Notes",
+                subtitle = "Allergies, doctor instructions & routines",
+                onNavigationClick = onBack
             )
         },
         floatingActionButton = {
             ExtendedFloatingActionButton(
                 onClick = { showAddDialog = true },
+                shape = RoundedCornerShape(16.dp),
                 containerColor = MaterialTheme.colorScheme.primary,
                 contentColor = MaterialTheme.colorScheme.onPrimary,
                 icon = { Icon(imageVector = Icons.Default.Add, contentDescription = null) },
@@ -107,41 +98,40 @@ fun CareNotesScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .padding(horizontal = 16.dp, vertical = 12.dp)
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Surface(
-                color = MaterialTheme.colorScheme.primaryContainer,
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 12.dp)
+            ElderCard(
+                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                borderColor = MaterialTheme.colorScheme.outline,
+                contentPadding = PaddingValues(14.dp)
             ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    ElderStatusPill(
+                        text = "Offline Memory • $chunkCount records",
+                        tone = StatusTone.INFO
+                    )
+                }
+                Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "Saved notes help ElderEase answer personal health & family questions offline ($chunkCount records ready).",
+                    text = "Saved notes help ElderEase answer personal health and family questions completely offline.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.padding(12.dp)
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
 
-            Text(
-                text = "Saved Care Notes (${notes.size})",
-                style = MaterialTheme.typography.headlineSmall,
-                modifier = Modifier.padding(bottom = 10.dp)
-            )
+            ElderSectionHeader(title = "Saved Care Notes (${notes.size})")
 
             if (notes.isEmpty()) {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                    shape = RoundedCornerShape(16.dp)
-                ) {
+                ElderCard(contentPadding = PaddingValues(20.dp)) {
                     Text(
                         text = "No personal care notes yet. Tap + Add Note below to save allergies, doctor instructions, or family reminders.",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(20.dp)
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             } else {
@@ -251,40 +241,34 @@ private fun CareNoteCard(
     note: CareNoteEntity,
     onDelete: () -> Unit
 ) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
-    ) {
+    ElderCard(contentPadding = PaddingValues(16.dp)) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(
-                imageVector = Icons.Default.Description,
+            ElderIconBadge(
+                icon = Icons.Default.Description,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(30.dp)
+                containerColor = MaterialTheme.colorScheme.primaryContainer
             )
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = note.title,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = note.category.replace("_", " ").uppercase(),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurface
                 )
                 Spacer(modifier = Modifier.height(4.dp))
+                ElderStatusPill(
+                    text = note.category.replace("_", " ").uppercase(),
+                    tone = StatusTone.INFO
+                )
+                Spacer(modifier = Modifier.height(6.dp))
                 Text(
                     text = note.content,
-                    style = MaterialTheme.typography.bodyMedium
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
             IconButton(onClick = onDelete, modifier = Modifier.size(48.dp)) {

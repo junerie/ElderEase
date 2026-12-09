@@ -8,6 +8,7 @@ import com.veiren.elderease.data.local.CareNoteEntity
 import com.veiren.elderease.data.local.KnowledgeChunkDao
 import com.veiren.elderease.data.local.KnowledgeChunkEntity
 import com.veiren.elderease.data.local.MedicationDao
+import com.veiren.elderease.data.local.VitalReadingDao
 import com.veiren.elderease.data.local.WellBeingDao
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -22,6 +23,7 @@ class RagIngestionManager(
     private val medicationDao: MedicationDao,
     private val wellBeingDao: WellBeingDao,
     private val careNoteDao: CareNoteDao,
+    private val vitalReadingDao: VitalReadingDao? = null,
     private val userPreferencesRepository: UserPreferencesRepository,
     private val embedder: TextEmbedder = BilingualHashingEmbedder()
 ) {
@@ -70,6 +72,7 @@ class RagIngestionManager(
             syncWellBeing()
             syncAllCareNotes()
             syncUserProfile()
+            syncVitals()
             Log.i(TAG, "Indexed ${allChunks.size} bundled senior care chunks")
         } catch (e: Exception) {
             Log.e(TAG, "Failed to index bundled knowledge", e)
@@ -199,6 +202,39 @@ class RagIngestionManager(
             chunkDao.replaceBySourceKey("user_profile", drafts.map { draftToEntity(it) })
         } catch (e: Exception) {
             Log.e(TAG, "Failed syncing user profile to RAG", e)
+        }
+    }
+
+    suspend fun syncVitals() = withContext(Dispatchers.IO) {
+        val dao = vitalReadingDao ?: return@withContext
+        try {
+            val recent = dao.getRecent(limit = 10)
+            if (recent.isEmpty()) {
+                chunkDao.deleteBySourceKey("vitals_recent")
+                return@withContext
+            }
+
+            val fmt = SimpleDateFormat("MMM dd, HH:mm", Locale.getDefault())
+            val lines = recent.map { r ->
+                val dateStr = fmt.format(Date(r.timestamp))
+                val readingText = when (r.type) {
+                    "BLOOD_PRESSURE" -> "Blood Pressure ${r.systolicMmHg ?: "-"}/${r.diastolicMmHg ?: "-"} mmHg"
+                    "HEART_RATE" -> "Heart Rate ${r.heartRateBpm ?: "-"} bpm"
+                    "SPO2" -> "Oxygen SpO2 ${r.spo2Percent ?: "-"}%"
+                    else -> r.type
+                }
+                "- $dateStr: $readingText (${r.severity}, source: ${r.source})"
+            }
+            val text = "Recent smartwatch and manual health vitals:\n" + lines.joinToString("\n")
+            val drafts = DocumentChunker.chunkDocument(
+                sourceKey = "vitals_recent",
+                title = "Recent Blood Pressure, Heart Rate & Oxygen Readings",
+                text = text,
+                category = "vitals"
+            )
+            chunkDao.replaceBySourceKey("vitals_recent", drafts.map { draftToEntity(it) })
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed syncing vitals to RAG", e)
         }
     }
 

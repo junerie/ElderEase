@@ -31,9 +31,10 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.MonitorHeart
 import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -54,10 +55,28 @@ import com.veiren.elderease.data.Reminder
 import com.veiren.elderease.data.UserSettingsSnapshot
 import com.veiren.elderease.data.WellBeingResponse
 import com.veiren.elderease.data.local.ChatMessageEntity
+import com.veiren.elderease.data.local.VitalReadingEntity
+import com.veiren.elderease.service.VoiceActivationService
+import com.veiren.elderease.service.WakeWordWatchdogWorker
+import com.veiren.elderease.voice.VoiceCommand
+import com.veiren.elderease.voice.VoiceCommandExecutor
+import com.veiren.elderease.voice.VoiceCommandRouter
+import com.veiren.elderease.voice.WakeWordDetector
+import com.veiren.elderease.health.ParsedVital
+import com.veiren.elderease.health.VitalEvaluation
+import com.veiren.elderease.health.VitalsSafetyEvaluator
+import com.veiren.elderease.health.VitalsSyncWorker
+import com.veiren.elderease.health.VitalsThresholdConfig
+import com.veiren.elderease.health.VoiceVitalParser
 import com.veiren.elderease.service.TextToSpeechService
 import com.veiren.elderease.ui.components.AvatarMode
+import com.veiren.elderease.ui.components.ElderCard
+import com.veiren.elderease.ui.components.ElderPrimaryButton
+import com.veiren.elderease.ui.components.ElderTopBar
 import com.veiren.elderease.ui.components.IsometricAvatarView
+import com.veiren.elderease.ui.components.VitalEmergencyCountdownOverlay
 import com.veiren.elderease.ui.components.VoiceCompanionOverlay
+import androidx.compose.ui.text.style.TextOverflow
 import com.veiren.elderease.ui.theme.ElderEaseTheme
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -83,6 +102,7 @@ class ElderEaseMainActivity : ComponentActivity() {
     private val voiceReplyLangState = mutableStateOf<DetectedLanguage?>(null)
     private val voiceEmergencyFlagState = mutableStateOf(false)
     private val showSosConfirmDialogState = mutableStateOf(false)
+    private val activeVitalCountdownState = mutableStateOf<VitalEvaluation?>(null)
 
     companion object {
         private const val TAG = "ElderEaseMainActivity"
@@ -98,16 +118,31 @@ class ElderEaseMainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            setShowWhenLocked(true)
+            setTurnScreenOn(true)
+        }
 
         textToSpeechService = TextToSpeechService(this)
         initializeSpeechRecognizer()
         requestEssentialPermissions()
+        handleIncomingVitalAlertIntent(intent)
+        val launchedFromWakeWord = handleIncomingWakeWordIntent(intent)
 
         lifecycleScope.launch {
             val settings = appContainer.userPreferencesRepository.getSettingsSnapshot()
             textToSpeechService.setSpeechRate(settings.voiceSpeed)
             textToSpeechService.setPitch(settings.voicePitch)
-            if (settings.isVoiceFeedbackEnabled) {
+            if (settings.wakeWordEnabled &&
+                ContextCompat.checkSelfPermission(this@ElderEaseMainActivity, Manifest.permission.RECORD_AUDIO) ==
+                PackageManager.PERMISSION_GRANTED
+            ) {
+                WakeWordWatchdogWorker.schedule(this@ElderEaseMainActivity)
+                if (!VoiceActivationService.isServiceRunning && !launchedFromWakeWord) {
+                    VoiceActivationService.start(this@ElderEaseMainActivity)
+                }
+            }
+            if (settings.isVoiceFeedbackEnabled && !launchedFromWakeWord) {
                 val greeting = aiResponseGenerator.generateGreeting(settings.userAlias)
                 speakWithAvatarTracking("$greeting How can I help you today?", DetectedLanguage.ENGLISH)
             }
@@ -186,6 +221,114 @@ class ElderEaseMainActivity : ComponentActivity() {
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIncomingVitalAlertIntent(intent)
+        handleIncomingWakeWordIntent(intent)
+    }
+
+    private fun handleIncomingWakeWordIntent(incoming: Intent?): Boolean {
+        if (incoming == null) return false
+        val triggerSos = incoming.getBooleanExtra(VoiceActivationService.EXTRA_WAKE_WORD_TRIGGER_SOS, false)
+        val listenNow = incoming.getBooleanExtra(VoiceActivationService.EXTRA_WAKE_WORD_LISTEN, false)
+        val wakeCommand = incoming.getStringExtra(VoiceActivationService.EXTRA_WAKE_WORD_COMMAND)
+
+        if (!triggerSos && !listenNow && wakeCommand.isNullOrBlank()) {
+            return false
+        }
+
+        incoming.removeExtra(VoiceActivationService.EXTRA_WAKE_WORD_TRIGGER_SOS)
+        incoming.removeExtra(VoiceActivationService.EXTRA_WAKE_WORD_LISTEN)
+        incoming.removeExtra(VoiceActivationService.EXTRA_WAKE_WORD_COMMAND)
+
+        lifecycleScope.launch {
+            val settings = appContainer.userPreferencesRepository.getSettingsSnapshot()
+            textToSpeechService.setSpeechRate(settings.voiceSpeed)
+            textToSpeechService.setPitch(settings.voicePitch)
+            when {
+                triggerSos -> triggerEmergencyFlow(settings.emergencyContact)
+                !wakeCommand.isNullOrBlank() -> {
+                    showVoiceOverlayState.value = true
+                    handleSpokenQuery(wakeCommand)
+                }
+                listenNow -> {
+                    showVoiceOverlayState.value = true
+                    spokenTranscriptState.value = null
+                    voiceReplyState.value = null
+                    startVoiceAssistant(settings.voiceLanguageTag)
+                }
+            }
+        }
+        return true
+    }
+
+    private fun handleIncomingVitalAlertIntent(incoming: Intent?) {
+        val headline = incoming?.getStringExtra(VitalsSyncWorker.EXTRA_VITAL_ALERT_HEADLINE) ?: return
+        val reading = incoming.getStringExtra(VitalsSyncWorker.EXTRA_VITAL_ALERT_READING) ?: return
+        val spoken = incoming.getStringExtra(VitalsSyncWorker.EXTRA_VITAL_ALERT_SPOKEN) ?: headline
+        activeVitalCountdownState.value = VitalEvaluation(
+            severity = com.veiren.elderease.health.VitalSeverity.URGENT,
+            readingDisplay = reading,
+            headline = headline,
+            advice = "Please sit or lie down safely right now. Tap I'm Okay if you feel fine, or we will alert your caregiver.",
+            shouldTriggerCountdown = true,
+            spokenCheckInEn = spoken,
+            spokenCheckInTaglish = spoken,
+            spokenCheckInCebuano = spoken
+        )
+        speakWithAvatarTracking(spoken, BilingualTextNormalizer.detectLanguage(spoken))
+    }
+
+    private suspend fun checkAndLogSpokenVital(rawText: String) {
+        val parsed = VoiceVitalParser.parse(rawText) ?: return
+        val settings = appContainer.userPreferencesRepository.getSettingsSnapshot()
+        val config = VitalsThresholdConfig.fromSettings(settings)
+        val lang = BilingualTextNormalizer.detectLanguage(rawText)
+
+        val (entity, eval) = when (parsed) {
+            is ParsedVital.BloodPressure -> {
+                val e = VitalsSafetyEvaluator.evaluateBloodPressure(parsed.systolic, parsed.diastolic, settings.userAlias, config)
+                VitalReadingEntity(
+                    type = "BLOOD_PRESSURE",
+                    systolicMmHg = parsed.systolic,
+                    diastolicMmHg = parsed.diastolic,
+                    source = "VOICE",
+                    severity = e.severity.name,
+                    notes = e.headline
+                ) to e
+            }
+            is ParsedVital.HeartRate -> {
+                val e = VitalsSafetyEvaluator.evaluateHeartRate(parsed.bpm, settings.userAlias, config)
+                VitalReadingEntity(
+                    type = "HEART_RATE",
+                    heartRateBpm = parsed.bpm,
+                    source = "VOICE",
+                    severity = e.severity.name,
+                    notes = e.headline
+                ) to e
+            }
+            is ParsedVital.Spo2 -> {
+                val e = VitalsSafetyEvaluator.evaluateSpo2(parsed.percent, settings.userAlias, config)
+                VitalReadingEntity(
+                    type = "SPO2",
+                    spo2Percent = parsed.percent,
+                    source = "VOICE",
+                    severity = e.severity.name,
+                    notes = e.headline
+                ) to e
+            }
+        }
+
+        appContainer.vitalsRepository.saveReading(entity)
+        if (eval.shouldTriggerCountdown) {
+            activeVitalCountdownState.value = eval
+            if (settings.isVoiceFeedbackEnabled) {
+                speakWithAvatarTracking(eval.spokenForLanguage(lang), lang)
+            }
+        }
+    }
+
     private fun handleSpokenQuery(spokenText: String) {
         spokenTranscriptState.value = spokenText
         voiceReplyState.value = null
@@ -197,14 +340,46 @@ class ElderEaseMainActivity : ComponentActivity() {
             textToSpeechService.setSpeechRate(settings.voiceSpeed)
             textToSpeechService.setPitch(settings.voicePitch)
 
-            appContainer.ragChatOrchestrator.askStream(spokenText, persistToChat = true)
+            val stripped = WakeWordDetector.detect(spokenText)?.commandAfterWakeWord
+                ?.takeIf { it.isNotBlank() } ?: spokenText.trim()
+            val routed = VoiceCommandRouter.parse(stripped)
+            if (routed !is VoiceCommand.AskAssistant) {
+                isThinkingState.value = false
+                if (routed is VoiceCommand.TriggerEmergencySos) {
+                    voiceReplyState.value = "Opening Emergency SOS options."
+                    voiceEmergencyFlagState.value = true
+                    triggerEmergencyFlow(settings.emergencyContact)
+                    return@launch
+                }
+                val execResult = VoiceCommandExecutor(this@ElderEaseMainActivity).execute(routed)
+                val now = System.currentTimeMillis()
+                appContainer.database.chatMessageDao().insert(
+                    ChatMessageEntity(text = spokenText, isUser = true, timestamp = now)
+                )
+                appContainer.database.chatMessageDao().insert(
+                    ChatMessageEntity(
+                        text = execResult.spokenFeedback,
+                        isUser = false,
+                        sourcesCsv = "Voice Command",
+                        timestamp = now + 1L
+                    )
+                )
+                voiceReplyState.value = execResult.spokenFeedback
+                if (settings.isVoiceFeedbackEnabled && execResult.spokenFeedback.isNotBlank()) {
+                    speakWithAvatarTracking(execResult.spokenFeedback, BilingualTextNormalizer.detectLanguage(execResult.spokenFeedback))
+                }
+                return@launch
+            }
+
+            checkAndLogSpokenVital(stripped)
+            appContainer.ragChatOrchestrator.askStream(stripped, persistToChat = true)
                 .collect { update ->
                     voiceReplyState.value = update.partialText
                     voiceReplyLangState.value = update.detectedLanguage
                     voiceEmergencyFlagState.value = update.isEmergency
                     if (update.isDone) {
                         isThinkingState.value = false
-                        if (settings.isVoiceFeedbackEnabled) {
+                        if (settings.isVoiceFeedbackEnabled && activeVitalCountdownState.value == null) {
                             speakWithAvatarTracking(update.partialText, update.detectedLanguage)
                         }
                     }
@@ -266,6 +441,7 @@ class ElderEaseMainActivity : ComponentActivity() {
         val voiceReplyLang by voiceReplyLangState
         val isVoiceEmergency by voiceEmergencyFlagState
         val showSosDialog by showSosConfirmDialogState
+        val activeVitalCountdown by activeVitalCountdownState
 
         val starterPrompts = listOf(
             "My medicines today?",
@@ -283,7 +459,37 @@ class ElderEaseMainActivity : ComponentActivity() {
 
             coroutineScope.launch {
                 try {
-                    appContainer.ragChatOrchestrator.askStream(cleaned, persistToChat = true)
+                    val stripped = WakeWordDetector.detect(cleaned)?.commandAfterWakeWord
+                        ?.takeIf { it.isNotBlank() } ?: cleaned
+                    val routed = VoiceCommandRouter.parse(stripped)
+                    if (routed !is VoiceCommand.AskAssistant) {
+                        streamingText = null
+                        isChatProcessing = false
+                        if (routed is VoiceCommand.TriggerEmergencySos) {
+                            triggerEmergencyFlow(settings.emergencyContact)
+                            return@launch
+                        }
+                        val execResult = VoiceCommandExecutor(this@ElderEaseMainActivity).execute(routed)
+                        val now = System.currentTimeMillis()
+                        appContainer.database.chatMessageDao().insert(
+                            ChatMessageEntity(text = cleaned, isUser = true, timestamp = now)
+                        )
+                        appContainer.database.chatMessageDao().insert(
+                            ChatMessageEntity(
+                                text = execResult.spokenFeedback,
+                                isUser = false,
+                                sourcesCsv = "Voice Command",
+                                timestamp = now + 1L
+                            )
+                        )
+                        if (settings.isVoiceFeedbackEnabled && execResult.spokenFeedback.isNotBlank()) {
+                            speakWithAvatarTracking(execResult.spokenFeedback, BilingualTextNormalizer.detectLanguage(execResult.spokenFeedback))
+                        }
+                        return@launch
+                    }
+
+                    checkAndLogSpokenVital(stripped)
+                    appContainer.ragChatOrchestrator.askStream(stripped, persistToChat = true)
                         .collect { update ->
                             streamingText = update.partialText
                             streamingEmergency = update.isEmergency
@@ -291,7 +497,7 @@ class ElderEaseMainActivity : ComponentActivity() {
                                 streamingText = null
                                 streamingEmergency = false
                                 isChatProcessing = false
-                                if (settings.isVoiceFeedbackEnabled) {
+                                if (settings.isVoiceFeedbackEnabled && activeVitalCountdownState.value == null) {
                                     textToSpeechService.setSpeechRate(settings.voiceSpeed)
                                     textToSpeechService.setPitch(settings.voicePitch)
                                     speakWithAvatarTracking(update.partialText, update.detectedLanguage)
@@ -323,6 +529,10 @@ class ElderEaseMainActivity : ComponentActivity() {
                         coroutineScope.launch { drawerState.close() }
                         startActivity(Intent(this@ElderEaseMainActivity, MedicationReminderActivity::class.java))
                     },
+                    onVitalsClick = {
+                        coroutineScope.launch { drawerState.close() }
+                        startActivity(Intent(this@ElderEaseMainActivity, VitalsMonitorActivity::class.java))
+                    },
                     onWellBeingClick = {
                         coroutineScope.launch { drawerState.close() }
                         showWellBeingDialog = true
@@ -351,42 +561,19 @@ class ElderEaseMainActivity : ComponentActivity() {
             Scaffold(
                 containerColor = MaterialTheme.colorScheme.background,
                 topBar = {
-                    TopAppBar(
-                        navigationIcon = {
-                            IconButton(
-                                onClick = { coroutineScope.launch { drawerState.open() } },
-                                modifier = Modifier.size(52.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Menu,
-                                    contentDescription = "Open Menu",
-                                    modifier = Modifier.size(28.dp)
-                                )
-                            }
-                        },
-                        title = {
-                            Column {
-                                Text(
-                                    text = "ElderEase",
-                                    style = MaterialTheme.typography.titleLarge
-                                )
-                                val statusText = when (llmState) {
-                                    is LlmModelState.Ready -> "Offline AI Ready"
-                                    is LlmModelState.Loading -> "Loading Offline AI..."
-                                    else -> "Ready to help • Private & Offline"
-                                }
-                                Text(
-                                    text = statusText,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.9f)
-                                )
-                            }
-                        },
-                        colors = TopAppBarDefaults.topAppBarColors(
-                            containerColor = MaterialTheme.colorScheme.primary,
-                            titleContentColor = MaterialTheme.colorScheme.onPrimary,
-                            navigationIconContentColor = MaterialTheme.colorScheme.onPrimary
-                        )
+                    val statusText = when {
+                        llmState is LlmModelState.Ready && settings.wakeWordEnabled -> "Offline AI + Hey Ease Active"
+                        llmState is LlmModelState.Ready -> "Offline AI Ready"
+                        llmState is LlmModelState.Loading -> "Loading Offline AI..."
+                        settings.wakeWordEnabled -> "Hey Ease Active • Private & Offline"
+                        else -> "Private & Offline Companion"
+                    }
+                    ElderTopBar(
+                        title = "ElderEase",
+                        subtitle = statusText,
+                        navigationIcon = Icons.Default.Menu,
+                        navigationDescription = "Open Menu",
+                        onNavigationClick = { coroutineScope.launch { drawerState.open() } }
                     )
                 },
                 bottomBar = {
@@ -431,6 +618,12 @@ class ElderEaseMainActivity : ComponentActivity() {
                                     SuggestionChip(
                                         onClick = { submitChatQuery(prompt) },
                                         enabled = !isChatProcessing,
+                                        shape = RoundedCornerShape(14.dp),
+                                        colors = SuggestionChipDefaults.suggestionChipColors(
+                                            containerColor = MaterialTheme.colorScheme.surface,
+                                            labelColor = MaterialTheme.colorScheme.onSurface
+                                        ),
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                                         label = { Text(prompt, style = MaterialTheme.typography.bodySmall) }
                                     )
                                 }
@@ -509,6 +702,7 @@ class ElderEaseMainActivity : ComponentActivity() {
                 onClose = {
                     stopVoiceAssistant()
                     showVoiceOverlayState.value = false
+                    VoiceActivationService.resumeAfterForegroundMic(this@ElderEaseMainActivity)
                 }
             )
         }
@@ -541,13 +735,48 @@ class ElderEaseMainActivity : ComponentActivity() {
                 contact = settings.emergencyContact,
                 onConfirmCall = {
                     showSosConfirmDialogState.value = false
-                    executePhoneCall(settings.emergencyContact)
+                    val outcome = appContainer.caregiverAlertManager.sendCaregiverEmergencyAlert(
+                        alias = settings.userAlias,
+                        primaryContact = settings.emergencyContact,
+                        secondaryContact = settings.secondaryContact,
+                        alertDetails = "Emergency SOS button pressed",
+                        autoSmsEnabled = settings.autoSmsCaregiverEnabled,
+                        initiateCall = true
+                    )
+                    if (outcome.smsSentCount > 0) {
+                        Toast.makeText(this@ElderEaseMainActivity, outcome.statusSummary, Toast.LENGTH_LONG).show()
+                    }
                 },
                 onOpenSettings = {
                     showSosConfirmDialogState.value = false
                     startActivity(Intent(this@ElderEaseMainActivity, SettingsActivity::class.java))
                 },
                 onDismiss = { showSosConfirmDialogState.value = false }
+            )
+        }
+
+        activeVitalCountdown?.let { eval ->
+            VitalEmergencyCountdownOverlay(
+                headline = eval.headline,
+                readingDisplay = eval.readingDisplay,
+                advice = eval.advice,
+                countdownSeconds = settings.sosCountdownSeconds,
+                onCancelOkay = {
+                    activeVitalCountdownState.value = null
+                    speakWithAvatarTracking("Glad you are okay. Please keep resting and drink water.", DetectedLanguage.ENGLISH)
+                },
+                onEscalateNow = {
+                    activeVitalCountdownState.value = null
+                    val outcome = appContainer.caregiverAlertManager.sendCaregiverEmergencyAlert(
+                        alias = settings.userAlias,
+                        primaryContact = settings.emergencyContact,
+                        secondaryContact = settings.secondaryContact,
+                        alertDetails = eval.headline,
+                        autoSmsEnabled = settings.autoSmsCaregiverEnabled,
+                        initiateCall = true
+                    )
+                    Toast.makeText(this@ElderEaseMainActivity, outcome.statusSummary, Toast.LENGTH_LONG).show()
+                }
             )
         }
     }
@@ -557,6 +786,7 @@ class ElderEaseMainActivity : ComponentActivity() {
         settings: UserSettingsSnapshot,
         nextReminder: Reminder?,
         onMedicationClick: () -> Unit,
+        onVitalsClick: () -> Unit,
         onWellBeingClick: () -> Unit,
         onCareNotesClick: () -> Unit,
         onSettingsClick: () -> Unit,
@@ -564,58 +794,59 @@ class ElderEaseMainActivity : ComponentActivity() {
         onAboutClick: () -> Unit
     ) {
         ModalDrawerSheet(
-            drawerContainerColor = MaterialTheme.colorScheme.surface
+            drawerContainerColor = MaterialTheme.colorScheme.background
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 18.dp)
+                    .padding(horizontal = 20.dp, vertical = 20.dp)
             ) {
                 Text(
                     text = "ElderEase",
                     style = MaterialTheme.typography.headlineMedium,
                     color = MaterialTheme.colorScheme.primary
                 )
+                Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    text = "Hello${settings.userAlias?.takeIf { it.isNotBlank() }?.let { ", $it" } ?: ""}!",
+                    text = "Hello${settings.userAlias?.takeIf { it.isNotBlank() }?.let { ", $it" } ?: ""}",
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(14.dp))
 
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer),
-                    shape = RoundedCornerShape(14.dp)
+                ElderCard(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    borderColor = MaterialTheme.colorScheme.outline,
+                    contentPadding = PaddingValues(14.dp)
                 ) {
-                    Column(modifier = Modifier.padding(12.dp)) {
+                    Text(
+                        text = "Next Medication",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    if (nextReminder != null) {
                         Text(
-                            text = "Next Medication",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onTertiaryContainer
+                            text = "${nextReminder.medicationName} • ${nextReminder.timeFormatted}",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface
                         )
-                        if (nextReminder != null) {
-                            Text(
-                                text = "${nextReminder.medicationName} • ${nextReminder.timeFormatted}",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onTertiaryContainer
-                            )
-                        } else {
-                            Text(
-                                text = "No medicines scheduled yet",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onTertiaryContainer
-                            )
-                        }
+                    } else {
+                        Text(
+                            text = "No medicines scheduled yet",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
             }
 
-            HorizontalDivider()
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.7f))
             Spacer(modifier = Modifier.height(8.dp))
 
             DrawerActionItem("Medication Reminders", Icons.Default.Alarm, onMedicationClick)
+            DrawerActionItem("Health & Watch Vitals", Icons.Default.MonitorHeart, onVitalsClick)
             DrawerActionItem("Daily Well-Being", Icons.Default.Favorite, onWellBeingClick)
             DrawerActionItem("Care Notes", Icons.Default.Description, onCareNotesClick)
             DrawerActionItem("Settings & Offline AI", Icons.Default.Settings, onSettingsClick)
@@ -632,12 +863,13 @@ class ElderEaseMainActivity : ComponentActivity() {
     ) {
         NavigationDrawerItem(
             label = { Text(label, style = MaterialTheme.typography.titleMedium) },
-            icon = { Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(26.dp)) },
+            icon = { Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(24.dp)) },
             selected = false,
             onClick = onClick,
+            shape = RoundedCornerShape(14.dp),
             modifier = Modifier
-                .padding(horizontal = 12.dp, vertical = 4.dp)
-                .defaultMinSize(minHeight = 56.dp)
+                .padding(horizontal = 12.dp, vertical = 3.dp)
+                .defaultMinSize(minHeight = 52.dp)
         )
     }
 
@@ -651,17 +883,18 @@ class ElderEaseMainActivity : ComponentActivity() {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 12.dp),
+                .padding(vertical = 14.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             IsometricAvatarView(
                 mode = if (isSpeaking) AvatarMode.SPEAKING else AvatarMode.IDLE,
-                modifier = Modifier.size(150.dp)
+                modifier = Modifier.size(148.dp)
             )
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(10.dp))
             Text(
                 text = "Hello${alias?.takeIf { it.isNotBlank() }?.let { ", $it" } ?: ""}!",
                 style = MaterialTheme.typography.headlineMedium,
+                color = MaterialTheme.colorScheme.onBackground,
                 textAlign = TextAlign.Center
             )
             Spacer(modifier = Modifier.height(6.dp))
@@ -670,23 +903,26 @@ class ElderEaseMainActivity : ComponentActivity() {
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
-                modifier = Modifier.padding(horizontal = 12.dp)
+                modifier = Modifier.padding(horizontal = 16.dp)
             )
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(18.dp))
 
             Column(
                 modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 starterPrompts.forEach { prompt ->
-                    OutlinedButton(
+                    ElderCard(
                         onClick = { onSelectPrompt(prompt) },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .defaultMinSize(minHeight = 50.dp),
-                        shape = RoundedCornerShape(14.dp)
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        borderColor = MaterialTheme.colorScheme.outline,
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)
                     ) {
-                        Text(prompt, style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            text = prompt,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
                     }
                 }
             }
@@ -721,6 +957,12 @@ class ElderEaseMainActivity : ComponentActivity() {
             )
         } else null
 
+        val bubbleShape = if (isUser) {
+            RoundedCornerShape(topStart = 20.dp, topEnd = 4.dp, bottomStart = 20.dp, bottomEnd = 20.dp)
+        } else {
+            RoundedCornerShape(topStart = 4.dp, topEnd = 20.dp, bottomStart = 20.dp, bottomEnd = 20.dp)
+        }
+
         Column(
             modifier = Modifier.fillMaxWidth(),
             horizontalAlignment = alignment
@@ -729,9 +971,9 @@ class ElderEaseMainActivity : ComponentActivity() {
                 modifier = Modifier.widthIn(max = 320.dp),
                 colors = CardDefaults.cardColors(containerColor = containerColor),
                 border = border,
-                shape = RoundedCornerShape(16.dp)
+                shape = bubbleShape
             ) {
-                Column(modifier = Modifier.padding(14.dp)) {
+                Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
                     Text(
                         text = text,
                         style = MaterialTheme.typography.bodyLarge,
@@ -742,50 +984,43 @@ class ElderEaseMainActivity : ComponentActivity() {
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(
                             text = "From: ${sources.joinToString(", ")}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.primary,
-                            fontWeight = FontWeight.SemiBold
+                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                            color = MaterialTheme.colorScheme.primary
                         )
                     }
 
                     if (!isUser) {
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                        Spacer(modifier = Modifier.height(4.dp))
+                        TextButton(
+                            onClick = onListenClick,
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                            modifier = Modifier.defaultMinSize(minHeight = 38.dp)
                         ) {
-                            OutlinedButton(
-                                onClick = onListenClick,
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                                modifier = Modifier.defaultMinSize(minHeight = 40.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.VolumeUp,
-                                    contentDescription = "Listen",
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Listen", style = MaterialTheme.typography.labelSmall)
-                            }
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.VolumeUp,
+                                contentDescription = "Listen",
+                                modifier = Modifier.size(18.dp),
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "Listen",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary
+                            )
                         }
                     }
 
                     if (!isUser && isEmergency) {
                         Spacer(modifier = Modifier.height(8.dp))
-                        Button(
+                        ElderPrimaryButton(
+                            text = "Call Emergency SOS",
+                            icon = Icons.Default.Phone,
                             onClick = onTriggerSos,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.error,
-                                contentColor = MaterialTheme.colorScheme.onError
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .defaultMinSize(minHeight = 48.dp)
-                        ) {
-                            Icon(imageVector = Icons.Default.Phone, contentDescription = null)
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("CALL EMERGENCY SOS", style = MaterialTheme.typography.labelMedium)
-                        }
+                            containerColor = MaterialTheme.colorScheme.error,
+                            contentColor = MaterialTheme.colorScheme.onError,
+                            modifier = Modifier.fillMaxWidth()
+                        )
                     }
                 }
             }
@@ -810,80 +1045,94 @@ class ElderEaseMainActivity : ComponentActivity() {
     ) {
         Surface(
             color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 3.dp,
-            shadowElevation = 6.dp
+            tonalElevation = 0.dp,
+            shadowElevation = 0.dp
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .imePadding()
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                OutlinedTextField(
-                    value = textFieldValue,
-                    onValueChange = onValueChange,
+            Column {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.7f))
+                Row(
                     modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 52.dp),
-                    placeholder = { Text("Type a message...", style = MaterialTheme.typography.bodyMedium) },
-                    enabled = !isProcessing,
-                    shape = RoundedCornerShape(24.dp),
-                    maxLines = 3,
-                    trailingIcon = {
-                        if (textFieldValue.text.isNotBlank() && !isProcessing) {
-                            IconButton(onClick = onSend) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.Send,
-                                    contentDescription = "Send",
-                                    tint = MaterialTheme.colorScheme.primary
-                                )
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .imePadding()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = textFieldValue,
+                        onValueChange = onValueChange,
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 50.dp),
+                        placeholder = {
+                            Text(
+                                text = "Ask ElderEase...",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
+                        enabled = !isProcessing,
+                        shape = RoundedCornerShape(24.dp),
+                        maxLines = 3,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                            focusedBorderColor = MaterialTheme.colorScheme.primary,
+                            unfocusedBorderColor = MaterialTheme.colorScheme.outline
+                        ),
+                        trailingIcon = {
+                            if (textFieldValue.text.isNotBlank() && !isProcessing) {
+                                IconButton(onClick = onSend) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.Send,
+                                        contentDescription = "Send",
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                }
                             }
                         }
-                    }
-                )
+                    )
 
-                // Compact Speak button beside the chatbox
-                FilledTonalButton(
-                    onClick = onSpeakClick,
-                    colors = ButtonDefaults.filledTonalButtonColors(
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary
-                    ),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                    modifier = Modifier.defaultMinSize(minHeight = 52.dp),
-                    shape = RoundedCornerShape(16.dp)
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    FilledIconButton(
+                        onClick = onSpeakClick,
+                        colors = IconButtonDefaults.filledIconButtonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary
+                        ),
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.size(50.dp)
+                    ) {
                         Icon(
                             imageVector = Icons.Default.Mic,
                             contentDescription = "Speak",
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(22.dp)
                         )
-                        Text("Speak", style = MaterialTheme.typography.labelSmall)
                     }
-                }
 
-                // Compact SOS button beside Speak
-                Button(
-                    onClick = onSosClick,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.error,
-                        contentColor = MaterialTheme.colorScheme.onError
-                    ),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                    modifier = Modifier.defaultMinSize(minHeight = 52.dp),
-                    shape = RoundedCornerShape(16.dp)
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Button(
+                        onClick = onSosClick,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.error,
+                            contentColor = MaterialTheme.colorScheme.onError
+                        ),
+                        contentPadding = PaddingValues(horizontal = 12.dp),
+                        modifier = Modifier.height(50.dp),
+                        shape = RoundedCornerShape(16.dp)
+                    ) {
                         Icon(
                             imageVector = Icons.Default.Phone,
                             contentDescription = "Emergency SOS",
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(18.dp)
                         )
-                        Text("SOS", style = MaterialTheme.typography.labelSmall)
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = "SOS",
+                            style = MaterialTheme.typography.labelLarge,
+                            maxLines = 1
+                        )
                     }
                 }
             }
@@ -966,6 +1215,7 @@ class ElderEaseMainActivity : ComponentActivity() {
             return
         }
         try {
+            VoiceActivationService.pauseForForegroundMic(this)
             val localeTag = when (languageTag) {
                 "en-US", "fil-PH", "ceb-PH" -> languageTag
                 else -> Locale.getDefault().toLanguageTag()
@@ -983,6 +1233,9 @@ class ElderEaseMainActivity : ComponentActivity() {
             isListeningState.value = false
             Log.e(TAG, "Error starting voice assistant", e)
             Toast.makeText(this, "Error starting voice assistant: ${e.message}", Toast.LENGTH_LONG).show()
+            if (!showVoiceOverlayState.value) {
+                VoiceActivationService.resumeAfterForegroundMic(this)
+            }
         }
     }
 
@@ -994,6 +1247,9 @@ class ElderEaseMainActivity : ComponentActivity() {
         } finally {
             isListeningState.value = false
             rmsLevelState.floatValue = 0f
+            if (!showVoiceOverlayState.value) {
+                VoiceActivationService.resumeAfterForegroundMic(this)
+            }
         }
     }
 

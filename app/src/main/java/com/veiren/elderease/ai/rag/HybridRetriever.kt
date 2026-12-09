@@ -162,6 +162,9 @@ class HybridRetriever(
         if (lower.containsAny("chest", "dibdib", "breath", "hinga", "faint", "nahimatay", "bleed", "sos")) {
             categories += "emergency"
         }
+        if (lower.containsAny("blood pressure", "bp", "presyon", "heart rate", "pulse", "bpm", "oxygen", "spo2", "vitals", "pitik")) {
+            categories += "vitals"
+        }
         return categories
     }
 

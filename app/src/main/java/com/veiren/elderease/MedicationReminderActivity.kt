@@ -1,6 +1,7 @@
 package com.veiren.elderease
 
 import android.app.TimePickerDialog
+import android.content.Intent
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -18,6 +19,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.MonitorHeart
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -31,6 +33,10 @@ import com.veiren.elderease.data.Reminder
 import com.veiren.elderease.data.ReminderRepository
 import com.veiren.elderease.data.UserSettingsSnapshot
 import com.veiren.elderease.service.ReminderNotificationService
+import com.veiren.elderease.ui.components.ElderCard
+import com.veiren.elderease.ui.components.ElderIconBadge
+import com.veiren.elderease.ui.components.ElderSectionHeader
+import com.veiren.elderease.ui.components.ElderTopBar
 import com.veiren.elderease.ui.theme.ElderEaseTheme
 import kotlinx.coroutines.launch
 import java.util.Calendar
@@ -74,31 +80,30 @@ fun MedicationReminderScreen(
         modifier = Modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            TopAppBar(
-                navigationIcon = {
-                    IconButton(onClick = onBack, modifier = Modifier.size(52.dp)) {
+            ElderTopBar(
+                title = "Medication Reminders",
+                subtitle = "Daily pill & alarm schedule",
+                onNavigationClick = onBack,
+                actions = {
+                    IconButton(
+                        onClick = {
+                            context.startActivity(Intent(context, VitalsMonitorActivity::class.java))
+                        },
+                        modifier = Modifier.size(48.dp)
+                    ) {
                         Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back"
+                            imageVector = Icons.Default.MonitorHeart,
+                            contentDescription = "Check BP / Vitals",
+                            tint = MaterialTheme.colorScheme.primary
                         )
                     }
-                },
-                title = {
-                    Text(
-                        text = "Medication Reminders",
-                        style = MaterialTheme.typography.titleLarge
-                    )
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    titleContentColor = MaterialTheme.colorScheme.onPrimary,
-                    navigationIconContentColor = MaterialTheme.colorScheme.onPrimary
-                )
+                }
             )
         },
         floatingActionButton = {
             ExtendedFloatingActionButton(
                 onClick = { showAddDialog = true },
+                shape = RoundedCornerShape(16.dp),
                 containerColor = MaterialTheme.colorScheme.primary,
                 contentColor = MaterialTheme.colorScheme.onPrimary,
                 icon = { Icon(imageVector = Icons.Default.Add, contentDescription = null) },
@@ -110,30 +115,32 @@ fun MedicationReminderScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .padding(horizontal = 16.dp, vertical = 12.dp)
+                .padding(horizontal = 16.dp, vertical = 14.dp)
         ) {
-            Text(
-                text = "Daily Schedule (${reminders.size})",
-                style = MaterialTheme.typography.headlineSmall,
+            ElderSectionHeader(
+                title = "Daily Schedule (${reminders.size})",
                 modifier = Modifier.padding(bottom = 12.dp)
             )
 
             if (reminders.isEmpty()) {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                    shape = RoundedCornerShape(16.dp)
-                ) {
+                ElderCard(contentPadding = PaddingValues(24.dp)) {
                     Column(
-                        modifier = Modifier.padding(24.dp),
+                        modifier = Modifier.fillMaxWidth(),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
+                        ElderIconBadge(
+                            icon = Icons.Default.Alarm,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                            size = 52.dp
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
                         Text(
                             text = "No medication reminders yet.",
                             style = MaterialTheme.typography.titleMedium
                         )
-                        Spacer(modifier = Modifier.height(8.dp))
+                        Spacer(modifier = Modifier.height(6.dp))
                         Text(
                             text = "Tap + Add Medicine below to set daily alarms. ElderEase will also remember them when you ask about your medicines.",
                             style = MaterialTheme.typography.bodyMedium,
@@ -295,23 +302,16 @@ fun MedicationReminderCard(
     reminder: Reminder,
     onDelete: () -> Unit
 ) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
-    ) {
+    ElderCard(contentPadding = PaddingValues(16.dp)) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(
-                imageVector = Icons.Default.Alarm,
+            ElderIconBadge(
+                icon = Icons.Default.Alarm,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.tertiary,
-                modifier = Modifier.size(32.dp)
+                containerColor = MaterialTheme.colorScheme.tertiaryContainer
             )
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
@@ -321,20 +321,20 @@ fun MedicationReminderCard(
                 }
                 Text(
                     text = title,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onTertiaryContainer,
-                    fontWeight = FontWeight.Bold
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurface
                 )
+                Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = "Daily at ${reminder.timeFormatted}",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onTertiaryContainer
+                    color = MaterialTheme.colorScheme.primary
                 )
                 if (reminder.instructions.isNotBlank()) {
                     Text(
                         text = reminder.instructions,
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.85f)
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
@@ -342,7 +342,7 @@ fun MedicationReminderCard(
                 Icon(
                     imageVector = Icons.Default.Delete,
                     contentDescription = "Delete reminder",
-                    tint = MaterialTheme.colorScheme.error
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
