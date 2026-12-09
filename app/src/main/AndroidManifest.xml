@@ -12,14 +12,11 @@
     <!-- Permissions for notifications and alarms -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
-    <!-- USE_EXACT_ALARM is for apps targeting API 33+ that are not alarm clock/calendar apps -->
-    <!-- This is a normal permission and is granted automatically if SCHEDULE_EXACT_ALARM is granted -->
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
 
     <!-- Permissions for foreground services -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
-
 
     <application
         android:name=".ElderEaseApplication"
@@ -32,7 +29,6 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.ElderEase">
 
-        <!-- Alias Setup Activity - First time entry point of the app -->
         <activity
             android:name=".AliasSetupActivity"
             android:exported="true"
@@ -44,38 +40,41 @@
             </intent-filter>
         </activity>
 
-        <!-- Main Activity - Updated to use the new ElderEaseMainActivity -->
         <activity
             android:name=".ElderEaseMainActivity"
             android:exported="false"
             android:label="@string/app_name"
             android:theme="@style/Theme.ElderEase" />
 
-        <!-- Other Activities -->
         <activity
             android:name=".SettingsActivity"
             android:exported="false"
             android:label="Settings"
             android:theme="@style/Theme.ElderEase" />
+
+        <activity
+            android:name=".CareNotesActivity"
+            android:exported="false"
+            android:label="Care Notes"
+            android:theme="@style/Theme.ElderEase" />
+
         <activity
             android:name=".AboutActivity"
             android:exported="false"
             android:label="About"
             android:theme="@style/Theme.ElderEase" />
+
         <activity
             android:name=".MedicationReminderActivity"
             android:exported="false"
             android:label="Medication Reminders"
             android:theme="@style/Theme.ElderEase" />
 
-        <!-- Broadcast Receivers for reminders -->
         <receiver android:name=".service.ReminderReceiver" android:enabled="true" android:exported="false" />
         <receiver android:name=".service.WellBeingReceiver" android:enabled="true" android:exported="false" />
         <receiver android:name=".service.MorningGreetingReceiver" android:enabled="true" android:exported="false" />
-        <!-- Automated Voice Assistant Receiver -->
         <receiver android:name=".service.AutomatedVoiceAssistantReceiver" android:enabled="true" android:exported="false" />
 
-        <!-- Voice Activation Service -->
         <service
             android:name=".service.VoiceActivationService"
             android:enabled="true"

@@ -4,144 +4,138 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.veiren.elderease.data.UserSettingsSnapshot
 import com.veiren.elderease.ui.theme.ElderEaseTheme
 
 class AboutActivity : ComponentActivity() {
+    private val container: AppContainer
+        get() = (application as ElderEaseApplication).container
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            ElderEaseTheme {
-                AboutScreen()
+            val settings by container.userPreferencesRepository.observeSettings()
+                .collectAsStateWithLifecycle(initialValue = UserSettingsSnapshot())
+
+            ElderEaseTheme(largeText = settings.isLargeTextEnabled) {
+                AboutScreen(onBack = { finish() })
             }
         }
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AboutScreen() {
+fun AboutScreen(onBack: () -> Unit) {
     Scaffold(
         modifier = Modifier.fillMaxSize(),
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Text(
-                    text = "About ElderEase",
-                    fontSize = 24.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary
+            TopAppBar(
+                navigationIcon = {
+                    IconButton(onClick = onBack, modifier = Modifier.size(52.dp)) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Back"
+                        )
+                    }
+                },
+                title = {
+                    Text(
+                        text = "About ElderEase",
+                        style = MaterialTheme.typography.titleLarge
+                    )
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    titleContentColor = MaterialTheme.colorScheme.onPrimary,
+                    navigationIconContentColor = MaterialTheme.colorScheme.onPrimary
                 )
-            }
+            )
         }
     ) { innerPadding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .padding(16.dp),
+                .padding(20.dp)
+                .verticalScroll(rememberScrollState()),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(
                 text = "ElderEase",
-                fontSize = 32.sp,
-                fontWeight = FontWeight.Bold,
+                style = MaterialTheme.typography.headlineLarge,
                 color = MaterialTheme.colorScheme.primary,
-                textAlign = TextAlign.Center,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 16.dp)
-            )
-            
-            Text(
-                text = "Version 1.0",
-                fontSize = 18.sp,
-                color = androidx.compose.ui.graphics.Color.Gray,
-                textAlign = TextAlign.Center,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 32.dp)
-            )
-            
-            Text(
-                text = "ElderEase is a digital assistant designed specifically for elderly users living alone. " +
-                        "It provides voice-controlled assistance for daily tasks, medication reminders, " +
-                        "well-being checks, and emergency support.",
-                fontSize = 16.sp,
-                textAlign = TextAlign.Center,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 24.dp)
-            )
-            
-            Text(
-                text = "Key Features:",
-                fontSize = 20.sp,
-                fontWeight = FontWeight.Bold,
-                textAlign = TextAlign.Center,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 16.dp)
-            )
-            
-            Text(
-                text = "• Voice-controlled interface - no typing required\n" +
-                        "• Simple, large buttons for easy interaction\n" +
-                        "• Daily well-being check-ins\n" +
-                        "• Medication reminders\n" +
-                        "• SOS emergency button\n" +
-                        "• Offline functionality",
-                fontSize = 16.sp,
-                textAlign = TextAlign.Left,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 24.dp)
-            )
-            
-            Text(
-                text = "Designed with simplicity and accessibility in mind, " +
-                        "ElderEase helps seniors stay connected, organized, and safe.",
-                fontSize = 16.sp,
-                textAlign = TextAlign.Center,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 32.dp)
-            )
-            Text(
-                text = "Author", // Corrected: Removed the colon for a cleaner title
-                fontSize = 18.sp,
-                color = androidx.compose.ui.graphics.Color.Gray,
-                textAlign = TextAlign.Center,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 32.dp)// Reduced bottom padding
+                textAlign = TextAlign.Center
             )
 
+            Spacer(modifier = Modifier.height(6.dp))
+
             Text(
-                text = "Junerie N. Vicoy", // Corrected: Removed the trailing colon
-                fontSize = 18.sp,
-                color = androidx.compose.ui.graphics.Color.Gray,
-                textAlign = TextAlign.Center,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 32.dp)
+                text = "Version 2.1 • Private On-Device AI & Hybrid RAG",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
+            )
+
+            Spacer(modifier = Modifier.height(20.dp))
+
+            Text(
+                text = "ElderEase is a privacy-first digital companion designed for elderly users living independently. " +
+                    "It combines an on-device Hybrid RAG knowledge engine (Room + FTS4 + semantic embeddings) with optional " +
+                    "local MediaPipe Gemma AI inference and an animated isometric voice companion — supporting English, Cebuano, and Taglish.",
+                style = MaterialTheme.typography.bodyLarge,
+                textAlign = TextAlign.Center
+            )
+
+            Spacer(modifier = Modifier.height(24.dp))
+
+            Text(
+                text = "Key Features",
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Text(
+                text = "• Chat-first main screen with compact Speak and Emergency SOS buttons\n" +
+                    "• Animated 3D isometric voice companion that listens and speaks with you\n" +
+                    "• 100% on-device Hybrid RAG over medicines, mood logs, care notes & senior care guides\n" +
+                    "• Optional local Gemma .task SLM via MediaPipe Tasks GenAI\n" +
+                    "• English, Cebuano/Bisaya, and Tagalog/Taglish understanding",
+                style = MaterialTheme.typography.bodyLarge,
+                textAlign = TextAlign.Left,
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            Spacer(modifier = Modifier.height(28.dp))
+
+            Text(
+                text = "Author",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                text = "Junerie N. Vicoy",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onBackground
             )
         }
     }

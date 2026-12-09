@@ -1,7 +1,10 @@
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.ksp)
 }
 
 android {
@@ -12,8 +15,8 @@ android {
         applicationId = "com.veiren.elderease"
         minSdk = 24
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "2.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -34,16 +37,21 @@ android {
     }
 
     kotlin {
-        kotlinOptions {
-            jvmTarget = "11"
+        compilerOptions {
+            jvmTarget.set(JvmTarget.JVM_11)
         }
     }
 
     buildFeatures {
         compose = true
     }
-    
-    // Disable lint checking to bypass the permission issue for now
+
+    packaging {
+        resources {
+            excludes += "/META-INF/{AL2.0,LGPL2.1}"
+        }
+    }
+
     lint {
         abortOnError = false
     }
@@ -53,8 +61,14 @@ dependencies {
     // AndroidX & Core Dependencies
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
+    implementation(libs.androidx.lifecycle.viewmodel.compose)
+    implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.appcompat)
+    implementation("androidx.core:core-splashscreen:1.0.1")
+
+    // Coroutines
+    implementation(libs.kotlinx.coroutines.android)
 
     // Jetpack Compose
     implementation(platform(libs.androidx.compose.bom))
@@ -66,21 +80,28 @@ dependencies {
     implementation(libs.androidx.compose.material.icons.core)
     implementation(libs.androidx.compose.material.icons.extended)
 
-    // DataStore for local data storage
+    // Room + FTS4 for On-Device Storage & Hybrid RAG
+    implementation(libs.androidx.room.runtime)
+    implementation(libs.androidx.room.ktx)
+    ksp(libs.androidx.room.compiler)
+
+    // DataStore for user preferences & AI model settings
     implementation(libs.androidx.datastore.preferences)
 
-    // JSON for serialization
+    // JSON serialization
     implementation(libs.json)
+
+    // MediaPipe Tasks GenAI (On-Device Gemma Local SLM)
+    implementation(libs.mediapipe.tasks.genai)
 
     // Testing Dependencies
     testImplementation(libs.junit)
+    testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(libs.json)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     debugImplementation(libs.androidx.compose.ui.tooling)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
-    
-    // Add Android TextToSpeech for voice functionality
-    implementation("androidx.core:core-splashscreen:1.0.1")
 }

@@ -3,14 +3,17 @@ package com.veiren.elderease.service
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
-import com.veiren.elderease.data.ReminderRepository
-import com.veiren.elderease.data.UserPreferencesRepository
+import com.veiren.elderease.ElderEaseApplication
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
-import java.util.*
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
 
 class AutomatedVoiceAssistantReceiver : BroadcastReceiver() {
     companion object {
@@ -18,99 +21,78 @@ class AutomatedVoiceAssistantReceiver : BroadcastReceiver() {
     }
 
     override fun onReceive(context: Context?, intent: Intent?) {
-        context?.let { ctx ->
-            Log.d(TAG, "Automated voice assistant triggered")
-            
-            // Get the current time to determine which message to play
-            val calendar = Calendar.getInstance()
-            val hour = calendar.get(Calendar.HOUR_OF_DAY)
-            
-            // Initialize repositories
-            val reminderRepository = ReminderRepository(ctx)
-            val userPreferencesRepository = UserPreferencesRepository(ctx)
-            
-            // Get user alias
-            var userAlias: String? = null
-            CoroutineScope(Dispatchers.Main).launch {
-                try {
-                    userPreferencesRepository.getUserAlias().collect { alias ->
-                        userAlias = alias
-                    }
-                } catch (e: Exception) {
-                    Log.e(TAG, "Error getting user alias", e)
+        val ctx = context ?: return
+        val pendingResult = goAsync()
+        val app = ctx.applicationContext as? ElderEaseApplication
+
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                val container = app?.container
+                val settings = container?.userPreferencesRepository?.getSettingsSnapshot()
+                if (settings?.isAutomatedVoiceAssistantEnabled == false) {
+                    return@launch
                 }
-            }
-            
-            // Handle different times of day
-            when (hour) {
-                5 -> {
-                    // Morning greeting at 5 AM
-                    handleMorningGreeting(ctx, userAlias, reminderRepository)
+
+                val userAlias = settings?.userAlias
+                val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+                val message = when (hour) {
+                    in 4..10 -> buildMorningMessage(ctx, userAlias, container)
+                    in 11..15 -> buildAfternoonMessage(userAlias)
+                    else -> buildEveningMessage(userAlias)
                 }
-                12 -> {
-                    // Afternoon check at 12 PM
-                    handleAfternoonCheck(ctx, userAlias)
-                }
-                17 -> {
-                    // Evening check at 5 PM
-                    handleEveningCheck(ctx, userAlias)
-                }
+
+                speakAndCleanup(ctx, message)
+            } catch (e: Exception) {
+                Log.e(TAG, "Error handling automated voice assistant broadcast", e)
+            } finally {
+                pendingResult.finish()
             }
         }
     }
 
-    private fun handleMorningGreeting(context: Context, userAlias: String?, reminderRepository: ReminderRepository) {
-        val textToSpeechService = TextToSpeechService(context)
-        
-        // Get current date and time
+    private suspend fun buildMorningMessage(
+        context: Context,
+        userAlias: String?,
+        container: com.veiren.elderease.AppContainer?
+    ): String {
         val sdf = SimpleDateFormat("EEEE, MMMM dd, yyyy", Locale.getDefault())
         val currentDate = sdf.format(Date())
-        
-        // Create morning greeting message
-        val greeting = buildString {
+        val activeMeds = container?.reminderRepository?.getAllActiveReminders().orEmpty()
+
+        return buildString {
             append("Good morning")
-            userAlias?.let { append(", $it") }
+            if (!userAlias.isNullOrBlank()) append(", $userAlias")
             append(". Today is $currentDate. ")
-            
-            // Check for medication reminders
-            try {
-                // For now, we'll use a simplified approach since the repository method needs to be improved
-                append("Please check your medication schedule for today. ")
-            } catch (e: Exception) {
-                Log.e(TAG, "Error getting medication reminders", e)
-                append("I couldn't retrieve your medication reminders at the moment. ")
+            if (activeMeds.isNotEmpty()) {
+                val summary = activeMeds.take(3).joinToString(", ") {
+                    "${it.medicationName} at ${it.timeFormatted}"
+                }
+                append("Your scheduled medications today include $summary. ")
+            } else {
+                append("Remember to check your medication schedule and drink a glass of water. ")
             }
-            
-            append("Have a wonderful day!")
+            append("Have a peaceful and healthy day!")
         }
-        
-        // Speak the greeting
-        textToSpeechService.speak(greeting)
     }
 
-    private fun handleAfternoonCheck(context: Context, userAlias: String?) {
-        val textToSpeechService = TextToSpeechService(context)
-        
-        val message = buildString {
-            append("Good afternoon")
-            userAlias?.let { append(", $it") }
-            append(". How are you feeling today? ")
-            append("Please let me know if you're doing well or if you need any assistance. ")
-        }
-        
-        textToSpeechService.speak(message)
+    private fun buildAfternoonMessage(userAlias: String?): String {
+        val namePart = if (!userAlias.isNullOrBlank()) ", $userAlias" else ""
+        return "Good afternoon$namePart. How are you feeling today? Remember to stay hydrated and let me know if you need any help."
     }
 
-    private fun handleEveningCheck(context: Context, userAlias: String?) {
-        val textToSpeechService = TextToSpeechService(context)
-        
-        val message = buildString {
-            append("Good evening")
-            userAlias?.let { append(", $it") }
-            append(". How has your day been? ")
-            append("Please let me know if everything is okay or if you need any help. ")
+    private fun buildEveningMessage(userAlias: String?): String {
+        val namePart = if (!userAlias.isNullOrBlank()) ", $userAlias" else ""
+        return "Good evening$namePart. How has your day been? Please remember to log your daily well-being check and rest well."
+    }
+
+    private fun speakAndCleanup(context: Context, message: String) {
+        val mainHandler = Handler(Looper.getMainLooper())
+        mainHandler.post {
+            val tts = TextToSpeechService(context.applicationContext)
+            tts.speak(message) {
+                mainHandler.post { tts.shutdown() }
+            }
+            mainHandler.postDelayed({ tts.shutdown() }, 18000L)
         }
-        
-        textToSpeechService.speak(message)
     }
 }

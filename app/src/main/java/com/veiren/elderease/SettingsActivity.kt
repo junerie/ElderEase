@@ -1,116 +1,123 @@
 package com.veiren.elderease
 
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
+import android.provider.OpenableColumns
+import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Switch
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.veiren.elderease.ai.llm.InstalledModel
+import com.veiren.elderease.ai.llm.LlmModelState
 import com.veiren.elderease.data.EmergencyContact
-import com.veiren.elderease.data.UserPreferencesRepository
+import com.veiren.elderease.data.UserSettingsSnapshot
 import com.veiren.elderease.service.AutomatedVoiceAssistantScheduler
 import com.veiren.elderease.ui.theme.ElderEaseTheme
 import kotlinx.coroutines.launch
+import java.util.Locale
 
 class SettingsActivity : ComponentActivity() {
-    // This repository can be initialized lazily or in onCreate
-    private val userPreferencesRepository: UserPreferencesRepository by lazy {
-        UserPreferencesRepository(this)
-    }
+    private val container: AppContainer
+        get() = (application as ElderEaseApplication).container
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
         setContent {
-            ElderEaseTheme {
+            val settings by container.userPreferencesRepository.observeSettings()
+                .collectAsStateWithLifecycle(initialValue = UserSettingsSnapshot())
+
+            ElderEaseTheme(largeText = settings.isLargeTextEnabled) {
                 SettingsScreen(
-                    onAboutClick = { openAbout() },
-                    onMedicationRemindersClick = { openMedicationReminders() },
-                    userPreferencesRepository = userPreferencesRepository
+                    container = container,
+                    settings = settings,
+                    onBack = { finish() },
+                    onAboutClick = { startActivity(Intent(this, AboutActivity::class.java)) },
+                    onMedicationRemindersClick = { startActivity(Intent(this, MedicationReminderActivity::class.java)) }
                 )
             }
         }
     }
-
-    private fun openAbout() {
-        val intent = Intent(this, AboutActivity::class.java)
-        startActivity(intent)
-    }
-
-    private fun openMedicationReminders() {
-        val intent = Intent(this, MedicationReminderActivity::class.java)
-        startActivity(intent)
-    }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
+    container: AppContainer,
+    settings: UserSettingsSnapshot,
+    onBack: () -> Unit,
     onAboutClick: () -> Unit,
-    onMedicationRemindersClick: () -> Unit,
-    userPreferencesRepository: UserPreferencesRepository
+    onMedicationRemindersClick: () -> Unit
 ) {
-    var isVoiceFeedbackEnabled by remember { mutableStateOf(true) }
-    var isNotificationsEnabled by remember { mutableStateOf(true) }
-    var isLargeTextEnabled by remember { mutableStateOf(false) }
-    var isAutomatedVoiceAssistantEnabled by remember { mutableStateOf(true) }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val prefs = container.userPreferencesRepository
+    val llmState by container.llmEngine.state.collectAsStateWithLifecycle()
+
     var showEmergencyContactDialog by remember { mutableStateOf(false) }
     var showAliasDialog by remember { mutableStateOf(false) }
     var emergencyContactName by remember { mutableStateOf("") }
     var emergencyContactNumber by remember { mutableStateOf("") }
-    var emergencyContact by remember { mutableStateOf<Pair<String, String>?>(null) }
-    var userAlias by remember { mutableStateOf("") }
     var aliasInput by remember { mutableStateOf("") }
 
-    // Get the coroutine scope and context, which are safe to use here
-    val scope = rememberCoroutineScope()
-    val context = LocalContext.current
+    var importProgress by remember { mutableStateOf<Int?>(null) }
+    var installedModels by remember { mutableStateOf(container.modelFileManager.listInstalledModels()) }
+    val ramInfo = remember { container.modelFileManager.getDeviceRamInfo() }
 
-    // Use LaunchedEffect to load data when the composable enters the composition
-    LaunchedEffect(key1 = Unit) {
-        userPreferencesRepository.getEmergencyContact().collect { contact ->
-            contact?.let {
-                emergencyContact = it.name to it.phoneNumber
+    val voiceLanguages = listOf(
+        "auto" to "Auto",
+        "en-US" to "English",
+        "fil-PH" to "Filipino",
+        "ceb-PH" to "Cebuano"
+    )
+
+    val modelPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val fileName = resolveDisplayName(context, uri) ?: "gemma_local.task"
+        scope.launch {
+            importProgress = 0
+            val result = container.modelFileManager.importModelFromUri(uri, fileName) { pct ->
+                importProgress = pct
             }
-        }
-        
-        userPreferencesRepository.getUserAlias().collect { alias ->
-            alias?.let {
-                userAlias = it
-                aliasInput = it
+            importProgress = null
+            result.onSuccess { file ->
+                prefs.setLocalModelPath(file.absolutePath)
+                installedModels = container.modelFileManager.listInstalledModels()
+                Toast.makeText(context, "Imported ${file.name}. Loading model...", Toast.LENGTH_SHORT).show()
+                container.llmEngine.loadModel(file.absolutePath, settings.useGpuBackend)
+            }.onFailure { err ->
+                Toast.makeText(context, "Import failed: ${err.message}", Toast.LENGTH_LONG).show()
             }
         }
     }
 
-    // Emergency Contact Dialog
     if (showEmergencyContactDialog) {
         AlertDialog(
             onDismissRequest = { showEmergencyContactDialog = false },
-            title = { Text("Set Emergency Contact") },
+            title = { Text("Set Emergency Contact", style = MaterialTheme.typography.headlineSmall) },
             text = {
                 Column {
                     OutlinedTextField(
@@ -133,63 +140,56 @@ fun SettingsScreen(
                 TextButton(
                     onClick = {
                         if (emergencyContactName.isNotBlank() && emergencyContactNumber.isNotBlank()) {
-                            // Save to repository using the coroutine scope
+                            val name = emergencyContactName.trim()
+                            val phone = emergencyContactNumber.trim()
                             scope.launch {
-                                userPreferencesRepository.saveEmergencyContact(
-                                    EmergencyContact(emergencyContactName, emergencyContactNumber)
-                                )
+                                prefs.saveEmergencyContact(EmergencyContact(name, phone))
+                                container.ragIngestionManager.syncUserProfile()
                             }
                             emergencyContactName = ""
                             emergencyContactNumber = ""
                             showEmergencyContactDialog = false
                         }
                     }
-                ) {
-                    Text("Save")
-                }
+                ) { Text("Save", style = MaterialTheme.typography.labelLarge) }
             },
             dismissButton = {
                 TextButton(onClick = { showEmergencyContactDialog = false }) {
-                    Text("Cancel")
+                    Text("Cancel", style = MaterialTheme.typography.labelLarge)
                 }
             }
         )
     }
-    
-    // Alias Dialog
+
     if (showAliasDialog) {
         AlertDialog(
             onDismissRequest = { showAliasDialog = false },
-            title = { Text("Set Your Alias") },
+            title = { Text("Set Your Alias", style = MaterialTheme.typography.headlineSmall) },
             text = {
-                Column {
-                    OutlinedTextField(
-                        value = aliasInput,
-                        onValueChange = { aliasInput = it },
-                        label = { Text("Your Name/Alias") },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
+                OutlinedTextField(
+                    value = aliasInput,
+                    onValueChange = { aliasInput = it },
+                    label = { Text("Your Name / Alias") },
+                    modifier = Modifier.fillMaxWidth()
+                )
             },
             confirmButton = {
                 TextButton(
                     onClick = {
                         if (aliasInput.isNotBlank()) {
-                            // Save to repository using the coroutine scope
+                            val newAlias = aliasInput.trim()
                             scope.launch {
-                                userPreferencesRepository.saveUserAlias(aliasInput)
+                                prefs.saveUserAlias(newAlias)
+                                container.ragIngestionManager.syncUserProfile()
                             }
-                            userAlias = aliasInput
                             showAliasDialog = false
                         }
                     }
-                ) {
-                    Text("Save")
-                }
+                ) { Text("Save", style = MaterialTheme.typography.labelLarge) }
             },
             dismissButton = {
                 TextButton(onClick = { showAliasDialog = false }) {
-                    Text("Cancel")
+                    Text("Cancel", style = MaterialTheme.typography.labelLarge)
                 }
             }
         )
@@ -197,176 +197,346 @@ fun SettingsScreen(
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Text(
-                    text = "Settings",
-                    fontSize = 24.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary
+            TopAppBar(
+                navigationIcon = {
+                    IconButton(onClick = onBack, modifier = Modifier.size(52.dp)) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Back"
+                        )
+                    }
+                },
+                title = {
+                    Text(
+                        text = "Settings & Offline AI",
+                        style = MaterialTheme.typography.titleLarge
+                    )
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    titleContentColor = MaterialTheme.colorScheme.onPrimary,
+                    navigationIconContentColor = MaterialTheme.colorScheme.onPrimary
                 )
-            }
+            )
         }
     ) { innerPadding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .padding(16.dp)
+                .padding(horizontal = 16.dp, vertical = 12.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Display current alias
-            if (userAlias.isNotBlank()) {
-                Text(
-                    text = "Hello, $userAlias!",
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(bottom = 16.dp)
-                )
-            }
-            
-            TextButton(
-                onClick = { showAliasDialog = true },
+            Text(
+                text = "Everyday Settings",
+                style = MaterialTheme.typography.headlineSmall,
+                color = MaterialTheme.colorScheme.primary
+            )
+
+            OutlinedButton(
+                onClick = {
+                    aliasInput = settings.userAlias.orEmpty()
+                    showAliasDialog = true
+                },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(bottom = 16.dp)
+                    .defaultMinSize(minHeight = 52.dp)
             ) {
                 Text(
-                    text = if (userAlias.isNotBlank()) "Change Your Alias" else "Set Your Alias",
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold
+                    text = if (!settings.userAlias.isNullOrBlank()) {
+                        "Your Name: ${settings.userAlias} (Tap to change)"
+                    } else {
+                        "Set Your Name / Alias"
+                    },
+                    style = MaterialTheme.typography.labelLarge
                 )
             }
 
-            SettingItem(
-                title = "Voice Feedback",
-                description = "Enable voice responses to your commands",
-                isChecked = isVoiceFeedbackEnabled,
-                onCheckedChange = { isVoiceFeedbackEnabled = it }
-            )
+            Button(
+                onClick = {
+                    emergencyContactName = settings.emergencyContact?.name.orEmpty()
+                    emergencyContactNumber = settings.emergencyContact?.phoneNumber.orEmpty()
+                    showEmergencyContactDialog = true
+                },
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.error,
+                    contentColor = MaterialTheme.colorScheme.onError
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 54.dp)
+            ) {
+                Text(
+                    text = settings.emergencyContact?.let { "SOS Contact: ${it.name} (${it.phoneNumber})" }
+                        ?: "Set Emergency Contact",
+                    style = MaterialTheme.typography.labelLarge
+                )
+            }
 
-            SettingItem(
-                title = "Notifications",
-                description = "Enable reminder notifications",
-                isChecked = isNotificationsEnabled,
-                onCheckedChange = { isNotificationsEnabled = it }
-            )
-
-            SettingItem(
-                title = "Large Text",
-                description = "Increase text size for better visibility",
-                isChecked = isLargeTextEnabled,
-                onCheckedChange = { isLargeTextEnabled = it }
-            )
-
-            SettingItem(
-                title = "Automated Voice Assistant",
-                description = "Enable daily voice check-ins (5AM, 12PM, 5PM)",
-                isChecked = isAutomatedVoiceAssistantEnabled,
-                onCheckedChange = { 
-                    isAutomatedVoiceAssistantEnabled = it
-                    // Enable or disable the automated voice assistant
-                    val scheduler = AutomatedVoiceAssistantScheduler(context)
-                    if (it) {
-                        scheduler.scheduleDailyChecks()
-                    } else {
-                        scheduler.cancelScheduledChecks()
+            // Voice Input Language Selector
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = "Speech Recognition Language",
+                    style = MaterialTheme.typography.titleMedium
+                )
+                Text(
+                    text = "AI replies automatically in English, Cebuano, or Taglish",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(voiceLanguages) { (tag, label) ->
+                        FilterChip(
+                            selected = settings.voiceLanguageTag == tag,
+                            onClick = { scope.launch { prefs.setVoiceLanguageTag(tag) } },
+                            label = { Text(label, style = MaterialTheme.typography.bodyMedium) }
+                        )
                     }
                 }
+            }
+
+            SettingToggleRow(
+                title = "Large Text",
+                description = "Increase text size across all ElderEase screens",
+                isChecked = settings.isLargeTextEnabled,
+                onCheckedChange = { enabled -> scope.launch { prefs.setLargeTextEnabled(enabled) } }
             )
 
-            TextButton(
-                onClick = { showEmergencyContactDialog = true },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 32.dp)
-            ) {
+            SettingToggleRow(
+                title = "Voice Feedback",
+                description = "Read assistant replies aloud",
+                isChecked = settings.isVoiceFeedbackEnabled,
+                onCheckedChange = { enabled -> scope.launch { prefs.setVoiceFeedbackEnabled(enabled) } }
+            )
+
+            SettingToggleRow(
+                title = "Notifications",
+                description = "Enable medication reminder alerts",
+                isChecked = settings.isNotificationsEnabled,
+                onCheckedChange = { enabled -> scope.launch { prefs.setNotificationsEnabled(enabled) } }
+            )
+
+            SettingToggleRow(
+                title = "Automated Voice Check-Ins",
+                description = "Daily voice greetings (5AM, 12PM, 5PM)",
+                isChecked = settings.isAutomatedVoiceAssistantEnabled,
+                onCheckedChange = { enabled ->
+                    scope.launch { prefs.setAutomatedVoiceAssistantEnabled(enabled) }
+                    val scheduler = AutomatedVoiceAssistantScheduler(context)
+                    if (enabled) scheduler.scheduleDailyChecks() else scheduler.cancelScheduledChecks()
+                }
+            )
+
+            Column(modifier = Modifier.fillMaxWidth()) {
                 Text(
-                    text = "Set Emergency Contact",
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold
+                    text = String.format(Locale.getDefault(), "Voice Speed: %.1fx", settings.voiceSpeed),
+                    style = MaterialTheme.typography.titleMedium
+                )
+                Slider(
+                    value = settings.voiceSpeed,
+                    onValueChange = { rate -> scope.launch { prefs.setVoiceSpeed(rate) } },
+                    valueRange = 0.6f..1.4f
                 )
             }
 
-            // Display current emergency contact
-            emergencyContact?.let { contact ->
-                Column(modifier = Modifier.padding(top = 8.dp)) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = String.format(Locale.getDefault(), "Voice Pitch: %.1f", settings.voicePitch),
+                    style = MaterialTheme.typography.titleMedium
+                )
+                Slider(
+                    value = settings.voicePitch,
+                    onValueChange = { pitch -> scope.launch { prefs.setVoicePitch(pitch) } },
+                    valueRange = 0.7f..1.3f
+                )
+            }
+
+            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+
+            Text(
+                text = "Caregiver & Offline AI Setup",
+                style = MaterialTheme.typography.headlineSmall,
+                color = MaterialTheme.colorScheme.primary
+            )
+
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "Emergency Contact: ${contact.first}",
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold
+                        text = "On-Device Gemma Model (100% Offline)",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
                     )
                     Text(
-                        text = "Number: ${contact.second}",
-                        fontSize = 14.sp
+                        text = String.format(
+                            Locale.getDefault(),
+                            "Device RAM: %.1f GB (%.1f GB free) • Recommended: %s",
+                            ramInfo.totalRamGb,
+                            ramInfo.availableRamGb,
+                            ramInfo.recommendedModelHint
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
                     )
+                    Text(
+                        text = when (val s = llmState) {
+                            is LlmModelState.Ready -> "Status: Ready — ${s.modelName} (${s.backendLabel})"
+                            is LlmModelState.Loading -> "Status: ${s.statusText}"
+                            is LlmModelState.Error -> "Status: Error — ${s.message}"
+                            LlmModelState.NotLoaded -> "Status: Not loaded (Offline Hybrid RAG replies active)"
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+
+                    importProgress?.let { pct ->
+                        LinearProgressIndicator(
+                            progress = { pct / 100f },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Text("Importing model: $pct%", style = MaterialTheme.typography.bodySmall)
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = { modelPickerLauncher.launch(arrayOf("*/*")) },
+                            enabled = importProgress == null,
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 50.dp)
+                        ) {
+                            Text("Import .task/.bin", style = MaterialTheme.typography.labelMedium)
+                        }
+                        if (llmState is LlmModelState.Ready) {
+                            OutlinedButton(
+                                onClick = { container.llmEngine.unload() },
+                                modifier = Modifier.defaultMinSize(minHeight = 50.dp)
+                            ) {
+                                Text("Unload", style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
+                    }
+
+                    SettingToggleRow(
+                        title = "GPU Acceleration",
+                        description = "Faster inference on supported GPUs (falls back to CPU if unsupported)",
+                        isChecked = settings.useGpuBackend,
+                        onCheckedChange = { enabled ->
+                            scope.launch { prefs.setUseGpuBackend(enabled) }
+                        }
+                    )
+
+                    if (installedModels.isNotEmpty()) {
+                        Text(
+                            text = "Installed Models:",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                        installedModels.forEach { model: InstalledModel ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = "${model.name} (${model.sizeMb} MB)",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                TextButton(onClick = {
+                                    scope.launch {
+                                        prefs.setLocalModelPath(model.path)
+                                        container.llmEngine.loadModel(model.path, settings.useGpuBackend)
+                                    }
+                                }) { Text("Load") }
+                                TextButton(onClick = {
+                                    if (settings.localModelPath == model.path) {
+                                        container.llmEngine.unload()
+                                        scope.launch { prefs.setLocalModelPath(null) }
+                                    }
+                                    container.modelFileManager.deleteModel(model.path)
+                                    installedModels = container.modelFileManager.listInstalledModels()
+                                }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+                            }
+                        }
+                    } else {
+                        Text(
+                            text = "Tip: Download an open-weights MediaPipe Gemma .task file (e.g. Gemma 3 1B INT4) from Hugging Face or Kaggle LiteRT to your Downloads folder, then tap Import.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    }
                 }
             }
 
-            TextButton(
-                onClick = { onMedicationRemindersClick() },
+            OutlinedButton(
+                onClick = onMedicationRemindersClick,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 16.dp)
+                    .defaultMinSize(minHeight = 52.dp)
             ) {
-                Text(
-                    text = "Manage Medication Reminders",
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold
-                )
+                Text("Manage Medication Reminders", style = MaterialTheme.typography.labelLarge)
             }
 
-            TextButton(
-                onClick = { onAboutClick() },
+            OutlinedButton(
+                onClick = onAboutClick,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 16.dp)
+                    .defaultMinSize(minHeight = 52.dp)
             ) {
-                Text(
-                    text = "About ElderEase",
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold
-                )
+                Text("About ElderEase", style = MaterialTheme.typography.labelLarge)
             }
+
+            Spacer(modifier = Modifier.height(24.dp))
         }
     }
 }
 
 @Composable
-fun SettingItem(
+private fun SettingToggleRow(
     title: String,
     description: String,
     isChecked: Boolean,
     onCheckedChange: (Boolean) -> Unit
 ) {
-    Column(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 8.dp)
+            .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = description,
-                    fontSize = 14.sp,
-                    color = androidx.compose.ui.graphics.Color.Gray
-                )
-            }
-            Switch(
-                checked = isChecked,
-                onCheckedChange = onCheckedChange
+        Column(modifier = Modifier.weight(1f)) {
+            Text(text = title, style = MaterialTheme.typography.titleMedium)
+            Text(
+                text = description,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
+        Spacer(modifier = Modifier.width(8.dp))
+        Switch(checked = isChecked, onCheckedChange = onCheckedChange)
     }
+}
+
+private fun resolveDisplayName(context: android.content.Context, uri: Uri): String? {
+    context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+        if (cursor.moveToFirst()) {
+            val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+            if (idx >= 0) return cursor.getString(idx)
+        }
+    }
+    return uri.lastPathSegment
 }

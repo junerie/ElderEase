@@ -1,0 +1,44 @@
+[
+  {
+    "sourceKey": "guide_med_safety",
+    "title": "Medication Safety & Adherence Guide",
+    "category": "care_guide",
+    "content": "## Medication Safety for Seniors\nTake your prescribed medicines at the same time every day with a full glass of water unless your doctor tells you otherwise. Some medicines should be taken after meals (pagkatapos kumain / human mokaon) to protect your stomach.\n\n## Missed Dose Rule (Nakalimutan Uminom ng Gamot / Nakalimot Moinom og Tambal)\nIf you miss a dose, take it as soon as you remember unless it is almost time for your next scheduled dose. NEVER double your dose (huwag doblehin ang gamot / ayaw dobleha ang tambal) to make up for a missed pill. Never stop taking blood pressure, diabetes, or heart medicines without consulting your doctor or pharmacist first."
+  },
+  {
+    "sourceKey": "guide_bp_dizziness",
+    "title": "Blood Pressure & Dizziness Care Guide",
+    "category": "care_guide",
+    "content": "## Managing Dizziness (Pagkahilo / Nahihilo / Nalipong)\nFeeling dizzy or lightheaded (nahihilo / nalipong / kalipong), especially after standing up quickly or after taking blood pressure (presyon) medication, can be caused by orthostatic hypotension or dehydration. Sit or lie down immediately so you do not fall.\n\n## Safe Steps\nDrink a glass of water slowly, rest for 10 to 15 minutes, and rise slowly from sitting to standing. Check your blood pressure if you have a monitor at home. Contact your doctor or caregiver if dizziness happens repeatedly or comes with blurred vision."
+  },
+  {
+    "sourceKey": "guide_hydration_nutrition",
+    "title": "Daily Hydration & Senior Nutrition Guide",
+    "category": "care_guide",
+    "content": "## Staying Hydrated (Pag-inom ng Tubig / Pag-inom og Tubig)\nOlder adults feel thirst less strongly, so drink 6 to 8 glasses of water (6 hanggang 8 basong tubig) spread across the day unless your doctor gave you a fluid restriction for heart or kidney care. Signs of dehydration include dry mouth, dark urine, fatigue (pagod / kapoy), and confusion.\n\n## Balanced Meals\nEat regular, easy-to-digest meals (pagkain / pagkaon) with vegetables, lean protein (fish, chicken, beans, eggs), and whole grains. Limit very salty or sugary foods to support healthy blood pressure and blood sugar."
+  },
+  {
+    "sourceKey": "guide_fall_prevention",
+    "title": "Home Fall Prevention & Safety Guide",
+    "category": "care_guide",
+    "content": "## Preventing Falls at Home (Pag-iwas sa Pagkatumba o Pagkadulas / Paglikay sa Pagkadakin-as)\nKeep walkways clear of cords and loose rugs, use nightlights in hallways and bathrooms, and wear non-slip footwear indoors. When getting out of bed, sit at the edge for 30 seconds before standing.\n\n## If You Fall (Kung Nadulas o Natumba / Kung Nadakin-as)\nStay calm and check for pain or bleeding before trying to stand. If you feel hurt, dizzy, or hit your head (nabagok / nabunal ang ulo), stay on the floor, crawl to a sturdy chair or phone if safe, and trigger the ElderEase Emergency SOS button or call your caregiver."
+  },
+  {
+    "sourceKey": "guide_sleep_wellbeing",
+    "title": "Sleep, Mood & Emotional Well-Being Guide",
+    "category": "care_guide",
+    "content": "## Healthy Sleep & Routine (Maayos na Pagtulog / Maayong Katulog)\nKeep a steady bedtime and wake-up schedule, get gentle morning sunlight, and avoid heavy meals or caffeine late in the evening. A short daytime walk or gentle stretching supports restful sleep (katulog / tulog).\n\n## Emotional Well-Being (Kalungkutan o Kamingaw)\nFeeling lonely (malungkot / mingaw / naguol), anxious, or tired is common when living alone. Talk with family or friends regularly, listen to calming music, and record your daily mood in ElderEase's Daily Well-Being Check."
+  },
+  {
+    "sourceKey": "guide_emergency_red_flags",
+    "title": "Emergency Red-Flag Warning Signs",
+    "category": "emergency",
+    "content": "## When to Trigger Emergency SOS Immediately\nSeek immediate emergency medical help or tap the red SOS button in ElderEase if you experience: chest pain, tightness, or pressure (pananakit o paninikip ng dibdib / sakit o huot sa dughan); trouble breathing or shortness of breath (hirap huminga / lisod moginhawa o dili kaginhawa); sudden weakness, numbness, face drooping, or slurred speech; fainting or passing out (nahimatay / nakuyapan); severe bleeding (malakas na pagdurugo / kusog nga pagdugo); or a fall with head injury (nabagok o nabunal ang ulo). Do not wait to see if these symptoms pass."
+  },
+  {
+    "sourceKey": "guide_app_help",
+    "title": "ElderEase App Features & Voice Help",
+    "category": "care_guide",
+    "content": "## How to Use ElderEase\n1. Speak Button & Voice Companion: Tap Speak beside the chatbox to open the animated companion and ask questions out loud in English, Cebuano, or Taglish.\n2. Chatbox: Type or tap starter questions to ask about your medicines, care notes, or health tips.\n3. Menu (Hamburger Icon): Open Medication Reminders, Daily Well-Being, Care Notes, Settings & Offline AI, or Clear Chat.\n4. SOS Button: Tap the red SOS button beside Speak anytime to call your saved Emergency Contact right away."
+  }
+]

@@ -2,245 +2,157 @@ package com.veiren.elderease
 
 import android.app.TimePickerDialog
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Alarm
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Schedule
-import androidx.compose.material3.Button
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.lifecycleScope
-import androidx.lifecycle.repeatOnLifecycle
-import com.veiren.elderease.data.UserPreferencesRepository
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.veiren.elderease.data.Reminder
+import com.veiren.elderease.data.ReminderRepository
+import com.veiren.elderease.data.UserSettingsSnapshot
 import com.veiren.elderease.service.ReminderNotificationService
 import com.veiren.elderease.ui.theme.ElderEaseTheme
 import kotlinx.coroutines.launch
 import java.util.Calendar
+import java.util.Locale
 
 class MedicationReminderActivity : ComponentActivity() {
-    private lateinit var userPreferencesRepository: UserPreferencesRepository
-    
+    private val container: AppContainer
+        get() = (application as ElderEaseApplication).container
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        
-        // Initialize the repository
-        userPreferencesRepository = UserPreferencesRepository(this)
-        
         setContent {
-            ElderEaseTheme {
-                MedicationReminderScreen(userPreferencesRepository)
+            val settings by container.userPreferencesRepository.observeSettings()
+                .collectAsStateWithLifecycle(initialValue = UserSettingsSnapshot())
+
+            ElderEaseTheme(largeText = settings.isLargeTextEnabled) {
+                MedicationReminderScreen(
+                    reminderRepository = container.reminderRepository,
+                    onBack = { finish() }
+                )
             }
         }
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MedicationReminderScreen(userPreferencesRepository: UserPreferencesRepository) {
+fun MedicationReminderScreen(
+    reminderRepository: ReminderRepository,
+    onBack: () -> Unit
+) {
     val context = LocalContext.current
-    val reminders = remember { mutableStateListOf<com.veiren.elderease.data.MedicationReminder>() }
-    var medicationName by remember { mutableStateOf("") }
-    var showTimePicker by remember { mutableStateOf(false) }
-    var selectedHour by remember { mutableStateOf(Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) }
-    var selectedMinute by remember { mutableStateOf(Calendar.getInstance().get(Calendar.MINUTE)) }
-    var reminderTime by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+    val reminders by reminderRepository.observeAllReminders()
+        .collectAsStateWithLifecycle(initialValue = emptyList())
 
-    // Load medication reminders when the screen is created
-    (context as? ComponentActivity)?.lifecycleScope?.launch {
-        (context as? ComponentActivity)?.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            userPreferencesRepository.getMedicationReminders().collect { savedReminders ->
-                reminders.clear()
-                reminders.addAll(savedReminders)
-            }
-        }
-    }
-
-    // Time picker dialog logic
-    if (showTimePicker) {
-        // We use a traditional TimePickerDialog here as it's straightforward for this use case.
-        val timePickerDialog = TimePickerDialog(
-            context,
-            { _, hourOfDay, minute ->
-                selectedHour = hourOfDay
-                selectedMinute = minute
-                reminderTime = String.format("%02d:%02d", hourOfDay, minute) // Format time as HH:MM
-                showTimePicker = false
-            },
-            selectedHour,
-            selectedMinute,
-            true // Use 24-hour format
-        )
-        timePickerDialog.setOnDismissListener { showTimePicker = false }
-        timePickerDialog.show()
-    }
+    var showAddDialog by remember { mutableStateOf(false) }
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Text(
-                    text = "Medication Reminders",
-                    fontSize = 24.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary
+            TopAppBar(
+                navigationIcon = {
+                    IconButton(onClick = onBack, modifier = Modifier.size(52.dp)) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Back"
+                        )
+                    }
+                },
+                title = {
+                    Text(
+                        text = "Medication Reminders",
+                        style = MaterialTheme.typography.titleLarge
+                    )
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    titleContentColor = MaterialTheme.colorScheme.onPrimary,
+                    navigationIconContentColor = MaterialTheme.colorScheme.onPrimary
                 )
-            }
+            )
+        },
+        floatingActionButton = {
+            ExtendedFloatingActionButton(
+                onClick = { showAddDialog = true },
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+                icon = { Icon(imageVector = Icons.Default.Add, contentDescription = null) },
+                text = { Text("Add Medicine", style = MaterialTheme.typography.labelLarge) }
+            )
         }
     ) { innerPadding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .padding(16.dp)
+                .padding(horizontal = 16.dp, vertical = 12.dp)
         ) {
-            // Add new reminder form
             Text(
-                text = "Add New Medication Reminder",
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(bottom = 16.dp)
-            )
-
-            OutlinedTextField(
-                value = medicationName,
-                onValueChange = { medicationName = it },
-                label = { Text("Medication Name") },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 8.dp)
-            )
-
-            // --- CORRECTED CODE FOR TIME PICKER FIELD ---
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 16.dp)
-            ) {
-                OutlinedTextField(
-                    value = reminderTime,
-                    onValueChange = { /* Do nothing as it's read-only */ },
-                    label = { Text("Reminder Time") },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null, // No ripple effect
-                            onClick = { showTimePicker = true }
-                        ),
-                    readOnly = true,
-                    trailingIcon = {
-                        Icon(
-                            imageVector = Icons.Default.Schedule,
-                            contentDescription = "Select Time",
-                            modifier = Modifier.clickable { showTimePicker = true }
-                        )
-                    }
-                )
-            }
-            // --- END OF CORRECTION ---
-
-            Button(
-                onClick = {
-                    if (medicationName.isNotBlank() && reminderTime.isNotBlank()) {
-                        val reminderId = System.currentTimeMillis().toInt()
-                        val reminder = com.veiren.elderease.data.MedicationReminder(
-                            id = reminderId,
-                            name = medicationName,
-                            time = reminderTime,
-                            hour = selectedHour,
-                            minute = selectedMinute
-                        )
-                        reminders.add(reminder)
-
-                        // Schedule the reminder
-                        val notificationService = ReminderNotificationService(context)
-                        notificationService.scheduleMedicationReminder(
-                            medicationName,
-                            selectedHour,
-                            selectedMinute,
-                            reminderId
-                        )
-
-                        // Save reminders to repository
-                        (context as? ComponentActivity)?.lifecycleScope?.launch {
-                            userPreferencesRepository.saveMedicationReminders(reminders.toList())
-                        }
-
-                        // Reset fields
-                        medicationName = ""
-                        reminderTime = ""
-                    }
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 24.dp)
-            ) {
-                Text("Add Reminder")
-            }
-
-            // List of reminders
-            Text(
-                text = "Your Medication Reminders",
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(bottom = 16.dp)
+                text = "Daily Schedule (${reminders.size})",
+                style = MaterialTheme.typography.headlineSmall,
+                modifier = Modifier.padding(bottom = 12.dp)
             )
 
             if (reminders.isEmpty()) {
-                Text(
-                    text = "No medication reminders set.",
-                    fontSize = 16.sp,
-                    color = Color.Gray,
-                    modifier = Modifier.padding(16.dp)
-                )
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    shape = RoundedCornerShape(16.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            text = "No medication reminders yet.",
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = "Tap + Add Medicine below to set daily alarms. ElderEase will also remember them when you ask about your medicines.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
             } else {
-                LazyColumn {
+                LazyColumn(
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    contentPadding = PaddingValues(bottom = 84.dp)
+                ) {
                     items(reminders, key = { it.id }) { reminder ->
-                        MedicationReminderItem(
+                        MedicationReminderCard(
                             reminder = reminder,
                             onDelete = {
-                                // Cancel the scheduled reminder
-                                val notificationService = ReminderNotificationService(context)
-                                notificationService.cancelMedicationReminder(reminder.id)
-
-                                reminders.remove(reminder)
-                                
-                                // Save updated reminders to repository
-                                (context as? ComponentActivity)?.lifecycleScope?.launch {
-                                    userPreferencesRepository.saveMedicationReminders(reminders.toList())
+                                scope.launch {
+                                    ReminderNotificationService(context).cancelMedicationReminder(reminder.id.toInt())
+                                    reminderRepository.deleteReminder(reminder.id)
                                 }
                             }
                         )
@@ -249,35 +161,190 @@ fun MedicationReminderScreen(userPreferencesRepository: UserPreferencesRepositor
             }
         }
     }
+
+    if (showAddDialog) {
+        AddMedicationDialog(
+            onDismiss = { showAddDialog = false },
+            onSave = { newReminder ->
+                showAddDialog = false
+                scope.launch {
+                    val savedId = reminderRepository.saveReminder(newReminder)
+                    ReminderNotificationService(context).scheduleMedicationReminder(
+                        newReminder.medicationName,
+                        newReminder.hour,
+                        newReminder.minute,
+                        savedId.toInt()
+                    )
+                    Toast.makeText(context, "Saved ${newReminder.medicationName}", Toast.LENGTH_SHORT).show()
+                }
+            }
+        )
+    }
 }
 
 @Composable
-fun MedicationReminderItem(
-    reminder: com.veiren.elderease.data.MedicationReminder,
+private fun AddMedicationDialog(
+    onDismiss: () -> Unit,
+    onSave: (Reminder) -> Unit
+) {
+    val context = LocalContext.current
+    var medicationName by remember { mutableStateOf("") }
+    var dosage by remember { mutableStateOf("") }
+    var instructions by remember { mutableStateOf("") }
+    var showTimePicker by remember { mutableStateOf(false) }
+    var selectedHour by remember { mutableIntStateOf(Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) }
+    var selectedMinute by remember { mutableIntStateOf(Calendar.getInstance().get(Calendar.MINUTE)) }
+    var reminderTime by remember { mutableStateOf("") }
+
+    if (showTimePicker) {
+        LaunchedEffect(showTimePicker) {
+            val timePickerDialog = TimePickerDialog(
+                context,
+                { _, hourOfDay, minute ->
+                    selectedHour = hourOfDay
+                    selectedMinute = minute
+                    reminderTime = String.format(Locale.getDefault(), "%02d:%02d", hourOfDay, minute)
+                    showTimePicker = false
+                },
+                selectedHour,
+                selectedMinute,
+                true
+            )
+            timePickerDialog.setOnDismissListener { showTimePicker = false }
+            timePickerDialog.show()
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Add Medicine", style = MaterialTheme.typography.headlineSmall) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = medicationName,
+                    onValueChange = { medicationName = it },
+                    label = { Text("Medicine Name (e.g. Amlodipine)") },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true
+                )
+                OutlinedTextField(
+                    value = dosage,
+                    onValueChange = { dosage = it },
+                    label = { Text("Dosage (e.g. 5mg)") },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true
+                )
+                OutlinedTextField(
+                    value = reminderTime,
+                    onValueChange = {},
+                    label = { Text("Reminder Time") },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = { showTimePicker = true }
+                        ),
+                    readOnly = true,
+                    trailingIcon = {
+                        IconButton(onClick = { showTimePicker = true }) {
+                            Icon(imageVector = Icons.Default.Schedule, contentDescription = "Select Time")
+                        }
+                    }
+                )
+                OutlinedTextField(
+                    value = instructions,
+                    onValueChange = { instructions = it },
+                    label = { Text("Instructions (e.g. After breakfast)") },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    if (medicationName.isNotBlank() && reminderTime.isNotBlank()) {
+                        onSave(
+                            Reminder(
+                                medicationName = medicationName.trim(),
+                                dosage = dosage.trim(),
+                                instructions = instructions.trim(),
+                                hour = selectedHour,
+                                minute = selectedMinute
+                            )
+                        )
+                    } else {
+                        Toast.makeText(context, "Please enter medicine name and time", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            ) {
+                Text("Save", style = MaterialTheme.typography.labelLarge)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel", style = MaterialTheme.typography.labelLarge)
+            }
+        }
+    )
+}
+
+@Composable
+fun MedicationReminderCard(
+    reminder: Reminder,
     onDelete: () -> Unit
 ) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 8.dp)
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
     ) {
-        Text(
-            text = reminder.name,
-            fontSize = 18.sp,
-            fontWeight = FontWeight.Bold
-        )
-        Text(
-            text = "Time: ${reminder.time}",
-            fontSize = 16.sp,
-            color = Color.Gray
-        )
-        TextButton(
-            onClick = onDelete,
+        Row(
             modifier = Modifier
-                .align(Alignment.End) // Align button to the right for better UI
-                .padding(top = 4.dp)
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("Delete")
+            Icon(
+                imageVector = Icons.Default.Alarm,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.tertiary,
+                modifier = Modifier.size(32.dp)
+            )
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                val title = buildString {
+                    append(reminder.medicationName)
+                    if (reminder.dosage.isNotBlank()) append(" (${reminder.dosage})")
+                }
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "Daily at ${reminder.timeFormatted}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onTertiaryContainer
+                )
+                if (reminder.instructions.isNotBlank()) {
+                    Text(
+                        text = reminder.instructions,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.85f)
+                    )
+                }
+            }
+            IconButton(onClick = onDelete, modifier = Modifier.size(48.dp)) {
+                Icon(
+                    imageVector = Icons.Default.Delete,
+                    contentDescription = "Delete reminder",
+                    tint = MaterialTheme.colorScheme.error
+                )
+            }
         }
     }
 }
