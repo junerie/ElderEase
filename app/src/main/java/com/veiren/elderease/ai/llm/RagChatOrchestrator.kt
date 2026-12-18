@@ -33,6 +33,7 @@ class RagChatOrchestrator(
 ) {
     companion object {
         private const val TAG = "RagChatOrchestrator"
+        private val HEALTH_CATEGORIES = setOf("medication", "emergency", "vitals", "care_note")
     }
 
     fun observeChatHistory(): Flow<List<ChatMessageEntity>> = chatMessageDao.observeAll()
@@ -65,15 +66,19 @@ class RagChatOrchestrator(
         val sources = retrieval.chunks.map { it.document.title }.distinct()
         val alias = userPreferencesRepository.getUserAliasOnce()
 
-        val modelReady = llmEngine.state.value is LlmModelState.Ready
-        val finalAnswerBuilder = StringBuilder()
+        val modelState = llmEngine.state.value
+        val modelReady = modelState is LlmModelState.Ready
+        val modelFileName = (modelState as? LlmModelState.Ready)?.modelName
+        val bannerPrefix = if (safety.isEmergency && safety.urgentBanner != null) {
+            safety.urgentBanner + "\n\n"
+        } else ""
         var usedGemma = false
+        var answerText = ""
 
-        if (safety.isEmergency && safety.urgentBanner != null) {
-            finalAnswerBuilder.append(safety.urgentBanner).append("\n\n")
+        if (bannerPrefix.isNotEmpty()) {
             emit(
                 RagStreamUpdate(
-                    partialText = finalAnswerBuilder.toString(),
+                    partialText = bannerPrefix,
                     sources = sources,
                     isEmergency = true,
                     detectedLanguage = detectedLang,
@@ -85,47 +90,74 @@ class RagChatOrchestrator(
         }
 
         if (modelReady) {
-            val prompt = buildGroundedPrompt(
+            val grounded = buildGroundedPromptWithSource(
                 userQuery = trimmed,
                 userAlias = alias,
                 chunks = retrieval.chunks,
                 safety = safety,
-                detectedLanguage = detectedLang
+                detectedLanguage = detectedLang,
+                modelFileName = modelFileName
             )
+            val temperature = chooseTemperature(trimmed, retrieval.chunks, safety)
+            val rawModelOutput = StringBuilder()
+            // Once the live check finds an unsupported number or medicine name, we stop
+            // showing tokens and let the model finish quietly (closing a MediaPipe session
+            // mid-generation is not safe), then show the grounded fallback instead.
+            var blockedByGroundingCheck = false
             try {
-                llmEngine.generateStream(prompt).collect { token ->
-                    usedGemma = true
-                    finalAnswerBuilder.append(token)
-                    emit(
-                        RagStreamUpdate(
-                            partialText = finalAnswerBuilder.toString().trim(),
-                            sources = sources,
-                            isEmergency = safety.isEmergency,
-                            detectedLanguage = detectedLang,
-                            usedLocalGemma = true,
-                            retrievalLatencyMs = retrieval.latencyMs,
-                            isDone = false
-                        )
+                llmEngine.generateStream(grounded.prompt, temperature).collect { token ->
+                    rawModelOutput.append(token)
+                    if (blockedByGroundingCheck) return@collect
+                    val visible = PromptFormatter.cleanModelOutput(rawModelOutput.toString())
+                    val liveCheck = AnswerGroundingVerifier.verify(
+                        answer = visible,
+                        groundingSource = grounded.groundingSource,
+                        ignoreTrailingPartial = true
                     )
+                    if (!liveCheck.isGrounded) {
+                        blockedByGroundingCheck = true
+                        Log.w(TAG, "Grounding check blocked live answer: $liveCheck")
+                        return@collect
+                    }
+                    if (visible.isNotEmpty()) {
+                        emit(
+                            RagStreamUpdate(
+                                partialText = bannerPrefix + visible,
+                                sources = sources,
+                                isEmergency = safety.isEmergency,
+                                detectedLanguage = detectedLang,
+                                usedLocalGemma = true,
+                                retrievalLatencyMs = retrieval.latencyMs,
+                                isDone = false
+                            )
+                        )
+                    }
                 }
             } catch (t: Throwable) {
-                Log.w(TAG, "Local Gemma stream failed; falling back to GroundedOfflineResponder", t)
+                Log.w(TAG, "Local model stream failed; falling back to GroundedOfflineResponder", t)
+            }
+
+            val candidate = PromptFormatter.cleanModelOutput(rawModelOutput.toString())
+            val finalCheck = AnswerGroundingVerifier.verify(candidate, grounded.groundingSource)
+            if (!blockedByGroundingCheck && finalCheck.isGrounded && candidate.isNotBlank()) {
+                answerText = bannerPrefix + candidate
+                usedGemma = true
+            } else if (candidate.isNotBlank()) {
+                Log.w(TAG, "Model answer replaced by grounded fallback: $finalCheck")
             }
         }
 
-        if (finalAnswerBuilder.toString().removePrefix(safety.urgentBanner.orEmpty()).isBlank()) {
-            val fallbackText = GroundedOfflineResponder.buildResponse(
+        if (answerText.isBlank()) {
+            answerText = GroundedOfflineResponder.buildResponse(
                 userQuery = trimmed,
                 userAlias = alias,
                 retrievedChunks = retrieval.chunks,
                 safety = safety
             )
-            finalAnswerBuilder.clear()
-            finalAnswerBuilder.append(fallbackText)
             usedGemma = false
         }
 
-        val finalAnswer = finalAnswerBuilder.toString().trim()
+        val finalAnswer = answerText.trim()
         if (persistToChat) {
             chatMessageDao.insert(
                 ChatMessageEntity(
@@ -151,20 +183,42 @@ class RagChatOrchestrator(
         )
     }.flowOn(Dispatchers.IO)
 
+    /** The prompt sent to the model, plus the text its answer is checked against. */
+    data class GroundedPrompt(
+        val prompt: String,
+        val groundingSource: String
+    )
+
     fun buildGroundedPrompt(
         userQuery: String,
         userAlias: String?,
         chunks: List<RetrievedChunk>,
         safety: SafetyAssessment,
-        detectedLanguage: DetectedLanguage = BilingualTextNormalizer.detectLanguage(userQuery)
-    ): String {
-        val contextBlock = if (chunks.isEmpty()) {
-            "No matching personal records or care guides were retrieved."
-        } else {
-            chunks.joinToString("\n\n") { chunk ->
+        detectedLanguage: DetectedLanguage = BilingualTextNormalizer.detectLanguage(userQuery),
+        modelFileName: String? = null
+    ): String = buildGroundedPromptWithSource(
+        userQuery, userAlias, chunks, safety, detectedLanguage, modelFileName
+    ).prompt
+
+    fun buildGroundedPromptWithSource(
+        userQuery: String,
+        userAlias: String?,
+        chunks: List<RetrievedChunk>,
+        safety: SafetyAssessment,
+        detectedLanguage: DetectedLanguage = BilingualTextNormalizer.detectLanguage(userQuery),
+        modelFileName: String? = null
+    ): GroundedPrompt {
+        val fittedChunks = PromptBudget.fitChunks(
+            chunks.map { chunk ->
                 "[${chunk.document.title} | ${chunk.document.category}]\n${chunk.document.content}"
             }
+        )
+        val contextBlock = if (fittedChunks.isEmpty()) {
+            "No matching personal records or care guides were retrieved."
+        } else {
+            fittedChunks.joinToString("\n\n")
         }
+        val question = PromptBudget.truncateQuery(userQuery)
 
         val languageInstruction = when (detectedLanguage) {
             DetectedLanguage.CEBUANO ->
@@ -176,25 +230,44 @@ class RagChatOrchestrator(
         }
 
         val emergencyNote = if (safety.isEmergency) {
-            "URGENT: The user may be experiencing a medical emergency (${safety.matchedSignals.joinToString()}). Tell them to use the red SOS button immediately."
+            "- URGENT: The user may be experiencing a medical emergency (${safety.matchedSignals.joinToString()}). Tell them to use the red SOS button immediately."
         } else ""
 
-        return """
-            You are ElderEase, a warm, calm, trustworthy companion for an elderly person${userAlias?.let { " named $it" } ?: ""}.
-            Rules:
-            - Answer in 2 to 4 short, clear, caring sentences easy for a senior to read and hear.
-            - $languageInstruction
-            - Use ONLY the facts in [CONTEXT] below. Never invent medication names, dosages, or times.
-            - If the context does not contain the answer, honestly say so and suggest checking with their doctor, pharmacist, or caregiver.
-            $emergencyNote
+        // Built line by line: trimIndent() on a template with multi-line interpolated context
+        // would keep the source indentation, because the inserted lines have no indent.
+        val systemText = listOfNotNull(
+            "You are ElderEase, a warm, calm, trustworthy companion for an elderly person" +
+                (userAlias?.let { " named $it" } ?: "") + ".",
+            "Rules:",
+            "- Answer in 2 to 4 short, clear, caring sentences easy for a senior to read and hear.",
+            "- $languageInstruction",
+            "- Use ONLY the facts in [CONTEXT]. Never invent medicine names, doses, times, or health readings.",
+            "- Copy any number exactly as written in [CONTEXT]. Do not use numbered lists.",
+            "- If [CONTEXT] does not contain the answer, say honestly that you do not know and suggest asking their doctor, pharmacist, or caregiver.",
+            "- Never diagnose and never tell them to start, stop, or change a medicine.",
+            emergencyNote.ifBlank { null }
+        ).joinToString("\n")
 
-            [CONTEXT]
-            $contextBlock
+        val userText = "[CONTEXT]\n$contextBlock\n\n[USER QUESTION]\n$question"
 
-            [USER QUESTION]
-            $userQuery
+        val family = PromptFormatter.detectFamily(modelFileName)
+        return GroundedPrompt(
+            prompt = PromptFormatter.format(family, systemText, userText),
+            groundingSource = buildString {
+                append(contextBlock).append('\n').append(userQuery)
+                userAlias?.let { append('\n').append(it) }
+            }
+        )
+    }
 
-            [ANSWER]
-        """.trimIndent()
+    private fun chooseTemperature(
+        query: String,
+        chunks: List<RetrievedChunk>,
+        safety: SafetyAssessment
+    ): Float {
+        val healthTopic = safety.isEmergency ||
+            GroundedOfflineResponder.isMedicationOrMedicalQuestion(query) ||
+            chunks.any { it.document.category in HEALTH_CATEGORIES }
+        return if (healthTopic) GROUNDED_HEALTH_TEMPERATURE else DEFAULT_TEMPERATURE
     }
 }
