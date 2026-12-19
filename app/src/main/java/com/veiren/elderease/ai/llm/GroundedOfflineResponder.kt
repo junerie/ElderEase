@@ -74,7 +74,7 @@ object GroundedOfflineResponder {
         }.trim()
     }
 
-    private fun isMedicationOrMedicalQuestion(query: String): Boolean {
+    internal fun isMedicationOrMedicalQuestion(query: String): Boolean {
         val lower = query.lowercase()
         return listOf(
             "med", "gamot", "tambal", "pill", "dose", "dosage",

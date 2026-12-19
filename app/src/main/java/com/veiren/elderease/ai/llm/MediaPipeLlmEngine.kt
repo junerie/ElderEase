@@ -21,7 +21,6 @@ class MediaPipeLlmEngine(private val context: Context) : LocalLlmEngine {
 
     companion object {
         private const val TAG = "MediaPipeLlmEngine"
-        private const val MAX_TOKENS = 1024
         private const val PREFS_GUARD = "elderease_llm_guard"
         private const val KEY_PENDING_MODEL_PATH = "pending_model_path"
         private const val KEY_LAST_CRASHED_MODEL = "last_crashed_model"
@@ -112,13 +111,13 @@ class MediaPipeLlmEngine(private val context: Context) : LocalLlmEngine {
     private fun createInference(modelPath: String, backend: LlmInference.Backend): LlmInference {
         val options = LlmInference.LlmInferenceOptions.builder()
             .setModelPath(modelPath)
-            .setMaxTokens(MAX_TOKENS)
+            .setMaxTokens(PromptBudget.MODEL_MAX_TOKENS)
             .setPreferredBackend(backend)
             .build()
         return LlmInference.createFromOptions(context.applicationContext, options)
     }
 
-    override fun generateStream(prompt: String): Flow<String> = callbackFlow {
+    override fun generateStream(prompt: String, temperature: Float): Flow<String> = callbackFlow {
         val inference = llmInference
         if (inference == null) {
             close(IllegalStateException("Local model is not loaded"))
@@ -128,8 +127,8 @@ class MediaPipeLlmEngine(private val context: Context) : LocalLlmEngine {
         var session: LlmInferenceSession? = null
         try {
             val sessionOptions = LlmInferenceSession.LlmInferenceSessionOptions.builder()
-                .setTemperature(0.4f)
-                .setTopK(40)
+                .setTemperature(temperature)
+                .setTopK(if (temperature <= GROUNDED_HEALTH_TEMPERATURE) 20 else 40)
                 .setTopP(0.9f)
                 .build()
             session = LlmInferenceSession.createFromOptions(inference, sessionOptions)
